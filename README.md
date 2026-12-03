@@ -57,4 +57,4 @@ GitHub's **Cite this repository** feature uses [CITATION.cff](CITATION.cff). A p
 
 ## License and IP status
 
-LVReadiness has been approved for open-source release. The license will be posted here once the terms are finalized.
+LVReadiness is released under the [MIT License](LICENSE).
