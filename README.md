@@ -57,4 +57,4 @@ GitHub's **Cite this repository** feature uses [CITATION.cff](CITATION.cff). A p
 
 ## License and IP status
 
-No open-source license has been granted yet. Licensing and IP ownership are under review. Public visibility of this repository does not itself grant an open-source license.
+LVReadiness has been approved for open-source release. The license will be posted here once the terms are finalized.
