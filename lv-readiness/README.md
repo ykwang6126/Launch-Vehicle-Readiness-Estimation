@@ -100,5 +100,5 @@ Please cite the software using [CITATION.cff](../CITATION.cff):
 > Wang, Yu-Kai. (2026). *LVReadiness: Probabilistic Launch Vehicle Readiness and Mission-Success Assessment* (Version 0.1.0). GitHub.
 
 The associated SciTech paper citation will be added when publicly available.
-LVReadiness has been approved for open-source release. See the [repository’s license and IP status](../README.md#license-and-ip-status) for updates.
+LVReadiness is released under the [MIT License](../LICENSE).
 Real assessments and their outputs are kept outside the distributed example.
