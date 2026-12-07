@@ -2,7 +2,9 @@
 
 LVReadiness is research software developed by Yu-Kai Wang, a Ph.D. candidate in Aeronautics and Astronautics at Purdue University. It combines structured engineering assessments with limited test evidence to estimate launch-vehicle mission-success probability and uncertainty.
 
-This `review/singularaudit` branch contains the analysis as one Python script, with numbered sections and comments referencing the MATLAB v13 baseline.
+This `incorporatedsurvey` branch includes the desktop survey in `lvreadiness_survey.py` alongside the Excel-driven analysis in `lvreadiness.py`, with numbered sections and comments referencing the MATLAB v13 baseline.
+
+To complete assessments in the desktop survey, follow the [survey guide](Singular%20Python%20Script/SURVEY_README.md). After installing the requirements, run `python lvreadiness_survey.py` from the `Singular Python Script` folder. The survey includes the full analysis model and saves results under `survey_outputs/`.
 
 ## Start here
 
