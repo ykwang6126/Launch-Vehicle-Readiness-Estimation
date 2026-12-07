@@ -4,6 +4,10 @@ This folder contains the readiness analysis in one script, `lvreadiness.py`. It 
 
 The script prepares component/rater assessments, calculates Beta parameters, samples equal-weight mixtures, propagates failure probabilities through the fault tree, updates the samples using test evidence, and saves plots and tables.
 
+For a complete first-run walkthrough, workbook preparation instructions, result interpretation, and troubleshooting, see the [end-to-end user tutorial](USER_TUTORIAL.md). It covers this Excel-driven script, without the built-in survey.
+
+An [editable Word version of the tutorial](USER_TUTORIAL.docx) is also included.
+
 ## Files
 
 | File | Purpose |
@@ -16,10 +20,11 @@ The script prepares component/rater assessments, calculates Beta parameters, sam
 
 ## Run on Windows
 
-Use Python 3.11 or newer. Open PowerShell in the repository folder and run:
+Extract the GitHub download first. Find the folder containing `lvreadiness.py`, `Inputs_sheet.xlsx`, and `requirements.txt`; this is the script folder. If you downloaded the whole repository, it is the `Singular Python Script` subfolder. No Git installation is required.
+
+Use Python 3.11 or newer. Open the script folder in File Explorer, type `powershell` into its address bar, and press Enter. Then run:
 
 ```powershell
-cd "Singular Python Script"
 python -m venv .venv
 & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
 & ".\.venv\Scripts\python.exe" lvreadiness.py
@@ -31,10 +36,10 @@ In VS Code, select this folder's `.venv\Scripts\python.exe` with **Python: Selec
 
 ## Run on macOS or Linux
 
-From the repository folder:
+Open Terminal and change into the extracted script folder, replacing the example path with your own:
 
 ```bash
-cd "Singular Python Script"
+cd "/path/to/extracted/Singular Python Script"
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
 ./.venv/bin/python lvreadiness.py
@@ -65,7 +70,7 @@ See the [flowcharts and input/output guide](flowchart_and_inputs_outputs.md) for
 | 21–22 | Plot component distributions and top-event results. |
 | 23 | Save the Excel tables and JSON run record. |
 
-Section 7 was removed with the custom plot settings; the other section numbers were retained. Plots now use Matplotlib defaults, with titles, labels, and legends.
+Section 7 was removed with the custom plot settings; the other section numbers were retained. Plots use Matplotlib defaults, with titles, labels, and legends, except that all five histograms use 200 bins to match MATLAB. Adjust `histogram_bins` in Section 22 to change their bin count together.
 
 Sections 18 and 20 use this direct calculation:
 

@@ -521,7 +521,7 @@ q_implementation = 1 - (1 - q_manufacturing) * (1 - q_integration) * (1 - q_impl
 q_operation = 1 - (1 - q_operation_setup) * (1 - q_operation_execution)
 q_top = 1 - (1 - q_design) * (1 - q_implementation) * (1 - q_operation)
 
-# MATLAB lines 171-175: std(..., ddof=0) matches MATLAB std(..., 1).
+# MATLAB lines 171-175
 print("\nPrior branch and top-event results:")
 print(f"q_dsgn: mean = {np.mean(q_design):.6f}, std = {np.std(q_design, ddof=0):.6f}")
 print(f"q_impl: mean = {np.mean(q_implementation):.6f}, std = {np.std(q_implementation, ddof=0):.6f}")
@@ -767,10 +767,11 @@ for component_index in range(number_of_components):
 # %% 22. creates and saves five plots of the overall system’s failure probability, q_top
 # MATLAB lines 225-294. density=True gives a probability density histogram.
 # Repeat the plotting steps explicitly so each figure is easy to follow.
+histogram_bins = 200  # Match the bin count in the MATLAB baseline for all five charts.
 
 # MATLAB lines 226-231: prior top-event failure probability.
 figure, axes = plt.subplots()
-axes.hist(q_top, density=True)
+axes.hist(q_top, bins=histogram_bins, density=True)
 axes.set_xlabel(r"$q_{top}$")
 axes.set_ylabel("pdf")
 axes.set_title(f"Prior of $q_{{top}}$ (N={n_prior})")
@@ -781,7 +782,7 @@ plt.close(figure)
 
 # MATLAB lines 233-238: posterior top-event failure probability.
 figure, axes = plt.subplots()
-axes.hist(q_top_posterior, density=True)
+axes.hist(q_top_posterior, bins=histogram_bins, density=True)
 axes.set_xlabel(r"$q_{top}$")
 axes.set_ylabel("pdf")
 axes.set_title(f"Posterior $q_{{top}}$ (k={k_fail}, n={n_test})")
@@ -792,7 +793,7 @@ plt.close(figure)
 
 # MATLAB lines 240-253: prior and posterior on the same axes.
 figure, axes = plt.subplots()
-axes.hist([q_top, q_top_posterior], density=True, label=["Prior", "Posterior"])
+axes.hist([q_top, q_top_posterior], bins=histogram_bins, density=True, label=["Prior", "Posterior"])
 axes.set_xlabel(r"$q_{top}$")
 axes.set_ylabel("pdf (MC approximation)")
 axes.set_title(f"Prior and Posterior of $q_{{top}}$: k={k_fail} out of n={n_test}")
@@ -813,7 +814,7 @@ likelihood_density = grid_likelihood / likelihood_area
 
 # MATLAB lines 266-282: overlay the normalized likelihood curve.
 figure, axes = plt.subplots()
-axes.hist([q_top, q_top_posterior], density=True, label=["Prior", "Posterior"])
+axes.hist([q_top, q_top_posterior], bins=histogram_bins, density=True, label=["Prior", "Posterior"])
 axes.plot(failure_grid, likelihood_density, label=f"Normalized likelihood (k={k_fail}, n={n_test})")
 axes.set_xlabel(r"$q_{top}$")
 axes.set_ylabel("pdf / normalized likelihood")
@@ -826,7 +827,7 @@ plt.close(figure)
 
 # MATLAB lines 284-295: compare the two prior pooling methods.
 figure, axes = plt.subplots()
-axes.hist([q_top_legacy, q_top], density=True, label=["Scores averaged across profiles", "Exact equal-weight linear pool"],)
+axes.hist([q_top_legacy, q_top], bins=histogram_bins, density=True, label=["Scores averaged across profiles", "Exact equal-weight linear pool"],)
 axes.set_xlabel(r"$q_{top}$")
 axes.set_ylabel("pdf")
 axes.set_title("Score aggregation and exact linear pool")
