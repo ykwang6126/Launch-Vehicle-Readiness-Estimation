@@ -4,6 +4,8 @@ This tutorial takes you from the supplied Excel workbook to a completed readines
 
 This guide assumes you are downloading the folder from GitHub onto your own computer. You will extract the download, set up Python, run the supplied example, then prepare your own data and interpret the results. Basic familiarity with Excel is enough; the standard workflow does not require changing the analysis code or cloning the repository with Git.
 
+An [editable Word version of this tutorial](USER_TUTORIAL.docx) is also available.
+
 ## 1. Understand what you are running
 
 The script combines technical and organizational assessments into uncertain component success probabilities. It combines seven components through a fixed fault tree, then updates the resulting probabilities using observed top-event test outcomes.
