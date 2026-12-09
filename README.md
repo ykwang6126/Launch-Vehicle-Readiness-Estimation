@@ -12,18 +12,27 @@ Engineering assessments provide an initial estimate of failure risk. Test outcom
 
 ![Framework overview showing how engineering assessments and test outcomes inform failure estimates and launch decisions](docs/figures/frameworkOverview.png)
 
-## Files
+## Repository layout
 
-The script, input workbooks, and guides are in the [Singular Python Script folder](Singular%20Python%20Script/).
+```text
+Singular Python Script/
+  lvreadiness.py
+  requirements.txt
+  Inputs_sheet.xlsx
+docs/
+  Indicators_Definition_v2.xlsx
+  USER_TUTORIAL.md
+  USER_TUTORIAL.docx
+  flowchart_and_inputs_outputs.md
+  mathematical_model.md
+  figures/
+```
 
-| File | Purpose |
-| --- | --- |
-| `lvreadiness.py` | Runs the analysis. |
-| `Inputs_sheet.xlsx` | Example input workbook. Keep it beside the script. |
-| `Indicators_Definition_v2.xlsx` | Reference for the assessment indicators. |
-| `requirements.txt` | Python dependencies. |
+Keep `Inputs_sheet.xlsx` next to `lvreadiness.py`. Use the [indicator definitions](docs/Indicators_Definition_v2.xlsx) when preparing assessments.
 
-For a walkthrough, workbook preparation, and help interpreting results, see the [user tutorial](Singular%20Python%20Script/USER_TUTORIAL.md). For the execution diagrams and input and output definitions, see the [technical reference](Singular%20Python%20Script/flowchart_and_inputs_outputs.md).
+- [User tutorial](docs/USER_TUTORIAL.md) for setup, workbook preparation, and interpreting results.
+- [Technical reference](docs/flowchart_and_inputs_outputs.md) for the execution flow and input and output definitions.
+- [Mathematical model](docs/mathematical_model.md) for the equations and notation from the SciTech paper.
 
 ## Quick Start
 

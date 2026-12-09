@@ -1,6 +1,6 @@
 # LVReadiness standalone script: end-to-end user tutorial
 
-This tutorial takes you from the supplied Excel workbook to a completed readiness analysis using **`lvreadiness.py`**. It covers the workbook-driven version in this folder. All assessments are entered in Excel; no built-in survey is involved.
+This tutorial takes you from the supplied Excel workbook to a completed readiness analysis using **`lvreadiness.py`**. It covers the workbook-driven version in the script folder. All assessments are entered in Excel; no built-in survey is involved.
 
 This guide assumes you are downloading the folder from GitHub onto your own computer. You will extract the download, set up Python, run the supplied example, then prepare your own data and interpret the results. Basic familiarity with Excel is enough; the standard workflow does not require changing the analysis code or cloning the repository with Git.
 
@@ -23,7 +23,7 @@ Keep these files together:
 | --- | --- |
 | `lvreadiness.py` | Run this script. |
 | `Inputs_sheet.xlsx` | Enter assessments and run settings on `MATLAB_Input`. |
-| `Indicators_Definition_v2.xlsx` | Consult the indicator definitions when assigning scores; the script does not read this file. |
+| [`Indicators_Definition_v2.xlsx`](Indicators_Definition_v2.xlsx) | Consult the indicator definitions when assigning scores; the script does not read this file. |
 | `requirements.txt` | Install the required Python libraries. |
 
 The script does not need MATLAB, the modular Python package elsewhere in the project, or `lvreadiness_survey.py`. Excel or another compatible spreadsheet editor is useful for editing and viewing workbooks; Python reads and writes the files itself.
@@ -35,7 +35,7 @@ The script does not need MATLAB, the modular Python package elsewhere in the pro
 1. Download the supplied folder or repository archive from GitHub and save it on your computer.
 2. If the download is a ZIP file, extract it fully before opening or running its contents. On Windows, right-click the ZIP and choose **Extract All**.
 3. Open the extracted folder and locate `lvreadiness.py`. If you downloaded the whole repository, look inside `Singular Python Script`. If the download contains only that folder's contents, you may already be in the correct location.
-4. Confirm that `Inputs_sheet.xlsx` and `requirements.txt` are in the **same folder** as `lvreadiness.py`. Keep the reference workbook and documentation there as well.
+4. Confirm that `Inputs_sheet.xlsx` and `requirements.txt` are in the **same folder** as `lvreadiness.py`.
 5. Put this folder somewhere you can edit files and create subfolders. The script will create `outputs` there, and the setup commands will create `.venv` there.
 
 Throughout this guide, **the script folder** means the extracted folder that directly contains `lvreadiness.py`, regardless of what the downloaded folder is named. Do not run from inside the ZIP or from the parent directory of the script folder. You do not need to download an existing `.venv` or `outputs` folder; these are created on your computer.
@@ -375,4 +375,4 @@ Suggested reporting sentence, with values filled from your own run:
 
 > Using [phase] assessments and [k_fail] failures in [n_test] tests, the model estimated a posterior mean top-event failure probability of [PostMean], with a central 95% interval of [PostP025, PostP975]. The posterior probability of meeting the requirement q_top ≤ [q_req] was [PostPmeet]. The run used [N] prior draws and [Mpost] posterior resamples, with effective sample size [EffectiveSampleSize].
 
-For implementation details, see the [flowchart and input/output guide](flowchart_and_inputs_outputs.md). For the short setup reference, see the [README](README.md).
+For implementation details, see the [flowchart and input/output guide](flowchart_and_inputs_outputs.md). For the short setup reference, see the [README](../README.md#quick-start).
