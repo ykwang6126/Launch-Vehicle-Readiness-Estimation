@@ -1,315 +1,191 @@
 # Mathematical model
 
-This reference follows sections 12–20 of the [standalone Python script](../Singular%20Python%20Script/lvreadiness.py).
-See the [execution and input/output guide](../Singular%20Python%20Script/flowchart_and_inputs_outputs.md) for workbook and output details.
+This guide explains how LVReadiness turns assessment scores into estimates of mission success and updates those estimates with test evidence.
 
-`p` denotes success probability and `q = 1 - p` failure probability.
-Each component–rater pair has its own prior. Raters are pooled within a component;
-components are then combined into the system model.
+## Nomenclature
 
-## Symbols and indices
-
-| Symbol | Definition |
+| Symbol | Meaning |
 | --- | --- |
-| $p$, $q=1-p$ | Success and failure probability; uncertain model parameters, not binary test outcomes |
-| $j=1,\ldots,7$ | Basic-event / component index, in the component table order |
-| $r=1,\ldots,R_j$ | Retained rater-profile index within component $j$ |
-| $i=1,\ldots,N$ | Prior Monte Carlo sample index: one complete row of sampled component probabilities and calculated nodes |
-| $N$ | Number of prior Monte Carlo rows (`n_prior`); not the number of physical tests |
-| $N_{\mathrm{post}}$ | Number of resampled posterior rows (`n_posterior`) |
-| $a$ | Indicator index within one component-rater category |
-| $N_T$, $N_O$ | Counts of scored technical / organizational indicators in one component-rater profile; exclude unassessed rows |
-| $N_t$, $K_t$ | Physical test count and observed failure count (`n_test`, `k_fail`); lowercase subscript $t$ distinguishes tests from $N_T$ |
-| $\omega_r$ | Rater-pooling weight within one component; $1/R$ for $R$ retained profiles |
-| $w_i$ | Normalized likelihood weight of prior sample $i$; not a rater weight |
-| $u$ | Dummy prior-sample index in weight-normalization sums |
-| $E[\cdot]$, $\mathrm{Var}(\cdot)$ | Distribution mean and variance |
-| $f_r(p)$, $f(p)$ | Individual-rater and pooled probability densities; interval probabilities are areas under these curves |
+| $i$, $j$, $k$, $r$ | Monte Carlo draw, basic event, indicator, and rater indices. In equation (22), $k$ indexes the draws summed for normalization. |
+| $M$, $N$, $R$ | Number of basic events, Monte Carlo draws, and retained raters for a component, respectively. |
+| $p_{success}$ | Overall mission success probability. |
+| $p_{dsgn}$, $p_{impl}$, $p_{op}$ | Design, implementation, and operational success probabilities. |
+| $p_C$, $p_{V,d}$ | Concept adequacy and design verification probabilities. |
+| $p_M$, $p_I$, $p_{V,i}$ | Manufacturing, assembly and integration, and implementation verification probabilities. |
+| $p_S$, $p_E$ | Operational setup and execution success probabilities. |
+| $Z_{k,jr}^{(T)}$, $Z_{k,jr}^{(O)}$ | Technical and organizational scores for indicator $k$, component $j$, and rater $r$. |
+| $Z_{T,jr}$, $Z_{O,jr}$ | Mean technical and organizational scores for component $j$ and rater $r$. |
+| $\mu_{T,jr}$, $m_{O,jr}$, $s_{O,jr}$ | Technical baseline success probability, organizational modifier, and organizational base strength. The mapping table omits the component and rater indices. |
+| $\mu_{jr}$, $s_{jr}$, $\lambda_{\mathrm{phase}}$ | Prior mean success probability, prior strength, and lifecycle strength multiplier. |
+| $p_{jr}$, $\alpha_{jr}^{(p)}$, $\beta_{jr}^{(p)}$ | Rater-specific success probability and its two Beta shape parameters. |
+| $p$, $f_r(p)$, $f(p)$ | Component success probability, rater-specific prior density, and pooled prior density. |
+| $\omega_r$ | Rater $r$'s weight within a component's pool. |
+| $\alpha_r^{(p)}$, $\beta_r^{(p)}$, $\mu_r$, $s_r$, $V_r$ | Beta shape parameters, mean, strength, and variance for rater $r$ after omitting the component index. |
+| $\bar{\mu}$, $V_{\mathrm{within}}$, $V_{\mathrm{between}}$, $V_{\mathrm{pool}}$ | Pooled mean, within-rater variance, between-rater variance, and total pooled variance. |
+| $p_j^{(i)}$, $q_j^{(i)}$ | Success and failure probabilities for basic event $j$ in draw $i$. |
+| $q_{top,pri}$, $q_{top,post}$, $q_{top,pri}^{(i)}$ | Prior and posterior top-event failure distributions, and top-event failure probability in prior draw $i$. |
+| $N_t$, $K_t$ | Number of test trials and observed failures. |
+| $L$, $L_i$, $w_i$ | Test likelihood function, its value at prior draw $i$, and that draw's normalized posterior weight. |
+| $\mu_{post}$, $\sigma_{post}$ | Posterior mean and standard deviation of the top-event failure probability. |
+| $\mathrm{ESS}$ | Effective sample size of the weighted Monte Carlo draws. |
 
-A Monte Carlo sample $i$ is one draw within an analysis run, not a separate
-execution of the program. Each row contains seven basic-event values and four
-combined nodes. Use $j$ for components and $a$ for indicators.
+## Success probability decomposition
 
-## 1. Average indicators within each rater profile
+![Success tree showing mission success above design, implementation, and operations, with seven basic events across the three branches](figures/success_tree.jpg)
 
-For scored technical (T) and organizational (O) indicators:
+*Success tree from Figure 3 of the SciTech paper.*
 
-$$
-Z_T = \frac{1}{N_T}\sum_{a=1}^{N_T} Z_{T,a}, \qquad
-Z_O = \frac{1}{N_O}\sum_{a=1}^{N_O} Z_{O,a}.
-$$
-
-Here $Z_{T,a}$ and $Z_{O,a}$ are individual 0-4 scores; $Z_T$ and $Z_O$ are
-their separate category means for this component-rater profile.
-Require at least one scored indicator in each category. Exclude “Unable to
-assess” rows. Keep fractional averages without rounding.
-
-## 2. Map scores to a Beta prior
-
-Interpolate linearly between these lookup values:
-
-| Score | Technical mean $\mu_T$ | Organizational factor $m_O$ | Base strength $s_O$ |
-| --- | --- | --- | --- |
-| 0 | 0.40 | 0.90 | 4 |
-| 1 | 0.60 | 0.99 | 8 |
-| 2 | 0.75 | 1.03 | 12 |
-| 3 | 0.88 | 1.07 | 16 |
-| 4 | 0.96 | 1.10 | 20 |
-
-| Phase | Full name | Strength factor $\lambda$ |
-| --- | --- | --- |
-| SFR | System Functional Review | 0.7 |
-| PDR | Preliminary Design Review | 1.0 |
-| CDR | Critical Design Review | 1.3 |
-| TRR | Test Readiness Review | 1.6 |
-| SVR | System Verification Review | 2.0 |
-
-One workbook represents one phase. $\lambda$ is its selected strength factor.
+The success tree has three branches: design, implementation, and operations. Its seven basic events are concept adequacy, design verification, manufacturing, assembly and integration, implementation verification, operational setup, and operational execution.
 
 $$
-\mu = \min(0.99,\max(0.01,\mu_T m_O)), \qquad s = s_O\lambda.
+p_{success} = p_{dsgn} \cdot p_{impl} \cdot p_{op} \tag{1}
 $$
 
 $$
-\alpha_p = \mu s, \qquad \beta_p = (1-\mu)s, \qquad
-p \sim \mathrm{Beta}(\alpha_p,\beta_p).
-$$
-
-| Parameter | Definition |
-| --- | --- |
-| $\mu_T$ | Success-mean lookup interpolated from technical mean score $Z_T$ |
-| $m_O$ | Mean multiplier interpolated from organizational mean score $Z_O$ |
-| $s_O$ | Base strength interpolated from $Z_O$ |
-| $\mu$ | Clipped success mean (`mu`) |
-| $s$ | Beta strength / concentration (`strength`): $s=s_O\lambda=\alpha_p+\beta_p$ |
-| $\alpha_p$, $\beta_p$ | Positive shape parameters of the success Beta |
-
-At a fixed mean, larger $s$ gives smaller variance. The subscript $p$ identifies
-success-space Beta parameters, not another component.
-There is no confidence multiplier, extra rater weight, or strength floor.
-
-**Example:** $Z_T=3$, $Z_O=2.5$, CDR gives $\mu=0.924$, $s=18.2$,
-$\alpha_p=16.8168$, and $\beta_p=1.3832$.
-
-## 3. Pool raters equally within each component
-
-Each rater supplies one success-probability distribution for this component.
-If there are $R$ raters, each receives equal weight $\omega_r=1/R$.
-More indicators do not increase a rater's weight.
-
-Let $f_r(p)$ be rater $r$'s Beta density. Pool the **densities**, keeping each
-rater's mean and uncertainty:
-
-$$
-f(p)=\sum_{r=1}^{R}\omega_r f_r(p).
-$$
-
-For each Monte Carlo draw, select one rater with these weights, draw success
-probability $p$ from that rater's Beta, then store failure probability $q=1-p$.
-This selection is repeated independently for each component.
-
-### Mean and variance
-
-The following equations describe one component, so its $j$ index is omitted.
-For rater $r$, $\mu_r$ is the success mean, $s_r=\alpha_{p,r}+\beta_{p,r}$ is
-the Beta strength, and $V_r$ is the variance of that rater's success prior.
-The pool mean is $\bar\mu$.
-
-The standard Beta variance is:
-
-$$
-V_r=\frac{\alpha_{p,r}\beta_{p,r}}{(\alpha_{p,r}+\beta_{p,r})^2(\alpha_{p,r}+\beta_{p,r}+1)}
-=\frac{\mu_r(1-\mu_r)}{s_r+1}.
-$$
-
-Here $\mu_r=\alpha_{p,r}/s_r$ and $s_r=\alpha_{p,r}+\beta_{p,r}$.
-
-$$
-\bar\mu=\sum_{r=1}^{R}\omega_r\mu_r.
+p_{dsgn} = p_C \cdot p_{V,d} \tag{2}
 $$
 
 $$
-V_{\mathrm{within}}=\sum_{r=1}^{R}\omega_r V_r=\sum_{r=1}^{R}\omega_r\frac{\mu_r(1-\mu_r)}{s_r+1}.
+p_{impl} = p_M \cdot p_I \cdot p_{V,i} \tag{3}
 $$
 
 $$
-V_{\mathrm{between}}=\sum_{r=1}^{R}\omega_r(\mu_r-\bar\mu)^2.
+p_{op} = p_S \cdot p_E \tag{4}
+$$
+
+## Indicator scores and prior parameters
+
+For component $j$ and rater $r$, average the technical and organizational indicators separately. The index $k$ identifies an indicator.
+
+$$
+Z_{T,jr} = \operatorname{mean}(Z_{k,jr}^{(T)}) \tag{5}
 $$
 
 $$
-V_{\mathrm{pool}}=V_{\mathrm{within}}+V_{\mathrm{between}}.
+Z_{O,jr} = \operatorname{mean}(Z_{k,jr}^{(O)}) \tag{6}
 $$
 
-| Quantity | Meaning |
-| --- | --- |
-| Within-rater variance | Average uncertainty in the individual priors |
-| Between-rater variance | Disagreement between rater means |
-| Pool variance | Both sources combined; not divided by the number of raters |
-
-**Worked example** (illustrative Beta parameters, not T/O mapping outputs):
-
-| Rater | Success prior | Mean | Variance | Weight |
-| --- | --- | --- | --- | --- |
-| A | Beta(2, 8) | 0.20 | 0.014545 | 0.50 |
-| B | Beta(8, 2) | 0.80 | 0.014545 | 0.50 |
-
-The pool mean is 0.50. Within variance is 0.014545; between variance is 0.09;
-total variance is 0.104545. The mixture retains two peaks despite its mean of 0.50.
-The component plots show the individual rater densities and their pooled density.
-
-A **linear opinion pool** is a weighted average of rater densities. Identical
-priors leave the distribution unchanged; different means contribute between-rater
-variance. Pooling preserves uncertainty and disagreement without counting
-assessments as additional test evidence.
-
-### Optional comparison: a moment-matched Beta
-
-The main analysis samples the full linear pool defined above. Monte Carlo
-estimates have sampling error, but the pool is never replaced by a single Beta.
-
-For comparison plots and the PoolSummary table, calculate a single Beta with
-the same pool mean and variance. This approximation can have different peaks
-and tails from the mixture.
-The approximation strength is $s_{\mathrm{MM}}$ (“MM” means moment matched):
+The technical score gives the baseline $\mu_{T,jr}$. The organizational score gives the modifier $m_{O,jr}$ and the base strength $s_{O,jr}$. The prior mean is clipped to the interval $[0.01, 0.99]$. The lifecycle factor $\lambda_{\mathrm{phase}}$ scales the prior strength.
 
 $$
-s_{\mathrm{MM}}=\frac{\bar\mu(1-\bar\mu)}{V_{\mathrm{pool}}}-1.
+\mu_{jr} = \operatorname{clip}(\mu_{T,jr} \cdot m_{O,jr}) \tag{7}
 $$
 
-Its shape parameters are:
-
 $$
-\alpha_{\mathrm{MM}}=\bar\mu s_{\mathrm{MM}},\qquad
-\beta_{\mathrm{MM}}=(1-\bar\mu)s_{\mathrm{MM}}.
+s_{jr} = s_{O,jr} \cdot \lambda_{\mathrm{phase}} \tag{8}
 $$
 
-For the two-rater example, $s_{\mathrm{MM}}=1.391304$ and both shape parameters
-are 0.695652. This Beta has a different shape from the two-peaked exact mixture.
-It does not replace the mixture used in the main calculation.
-It is shown as a comparison curve in the component plots and as
-`MomentMatchedStrength`, `MomentMatchedAlpha`, and `MomentMatchedBeta` in PoolSummary.
-This is different from the average-score comparison: that method first averages
-T/O scores across raters, then maps those scores to one Beta. Neither approximation
-drives the main analysis.
+**Table 1. Mapping from qualitative score levels to parameter values**
 
-## 4. Combine components through the fault tree
+| Parameter | L0 | L1 | L2 | L3 | L4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| $\mu_T$ | 0.40 | 0.60 | 0.75 | 0.88 | 0.96 |
+| $m_O$ | 0.90 | 0.99 | 1.03 | 1.07 | 1.10 |
+| $s_O$ | 4 | 8 | 12 | 16 | 20 |
 
-| Symbol | Component |
-| --- | --- |
-| $q_C$ | Concept |
-| $q_{Vd}$ | Design Verification |
-| $q_M$ | Manufacturing |
-| $q_I$ | Assembly and Integration |
-| $q_{Vi}$ | Implementation Verification |
-| $q_S$ | Operation Setup |
-| $q_E$ | Operation Execution |
+**Table 2. Lifecycle scaling factor for confidence strength**
 
-$$
-\begin{aligned}
-q_{\mathrm{dsgn}} &= 1-(1-q_C)(1-q_{Vd}),\\
-q_{\mathrm{impl}} &= 1-(1-q_M)(1-q_I)(1-q_{Vi}),\\
-q_{\mathrm{op}} &= 1-(1-q_S)(1-q_E),\\
-q_{\mathrm{top}} &= 1-(1-q_{\mathrm{dsgn}})(1-q_{\mathrm{impl}})(1-q_{\mathrm{op}}).
-\end{aligned}
-$$
+| Lifecycle phase | $\lambda_{\mathrm{phase}}$ |
+| --- | ---: |
+| SFR (System Functional Review) | 0.7 |
+| PDR (Preliminary Design Review) | 1.0 |
+| CDR (Critical Design Review) | 1.3 |
+| TRR (Test Readiness Review) | 1.6 |
+| SVR (System Verification Review) | 2.0 |
 
-For Monte Carlo row $i$, apply these equations to the seven component draws
-$q_j^{(i)}$. The displayed branch symbols omit $(i)$ for readability.
-The prior model assumes independent components. Common causes and prior
-cross-component dependence are outside v0.1.
-
-## 5. Update with system-level test evidence
-
-Assume binary test outcomes, independent tests conditional on a constant failure
-probability, and comparable design / test conditions. There are $N_t$ physical
-tests and $K_t$ observed failures. For each prior sample $i$, evaluate how
-well its system failure probability $q_{\mathrm{top}}^{(i)}$ explains those outcomes:
+The superscript $(p)$ denotes success space. For a given mean, greater strength produces a narrower Beta prior.
 
 $$
-L_i=\Pr(K_t\mid N_t,q_{\mathrm{top}}^{(i)})
-=\binom{N_t}{K_t}(q_{\mathrm{top}}^{(i)})^{K_t}(1-q_{\mathrm{top}}^{(i)})^{N_t-K_t}.
+p_{jr} \sim \operatorname{Beta}\left(\alpha_{jr}^{(p)}, \beta_{jr}^{(p)}\right) \tag{9}
 $$
 
-$L_i$ is the **likelihood**: the probability of observing the failure count if
-sample $i$'s failure probability were the true value. Normalize these likelihoods
-across the $N$ prior samples to obtain **posterior sample weights**:
-
 $$
-w_i=\frac{L_i}{\sum_{u=1}^{N}L_u}.
+\alpha_{jr}^{(p)} = \mu_{jr}s_{jr} \tag{10}
 $$
 
-$w_i$ is sample $i$'s share of the total weight. Samples that better explain the
-tests receive more weight; the weights sum to 1.
-
-**Example:** three tests and one failure, with three illustrative prior samples:
-
-| Sample $i$ | $q_{\mathrm{top}}^{(i)}$ | Likelihood $L_i=3q(1-q)^2$ | Weight $w_i=L_i/0.645$ |
-| --- | --- | --- | --- |
-| 1 | 0.10 | 0.243 | 0.377 |
-| 2 | 0.50 | 0.375 | 0.581 |
-| 3 | 0.90 | 0.027 | 0.042 |
-
-Section 18 omits the common coefficient $\binom{N_t}{K_t}$ because it cancels
-when normalizing. The script evaluates the remaining powers directly. With no
-tests, all weights are $1/N$. The script stops if the total likelihood is zero
-or nonfinite. A zero total can also occur through numerical underflow with many
-tests.
-
-### Resampling and posterior estimates
-
-The script resamples $N_{\mathrm{post}}$ **complete rows** using $w_i$.
-Each selected row keeps the seven component probabilities, three branch
-probabilities, and top-event probability together. Updating can induce
-dependence across nodes.
-
-The theoretical weighted Monte Carlo estimate of the posterior mean is:
-
 $$
-\widehat\mu_{\mathrm{post}}=\sum_{i=1}^{N}w_i q_{\mathrm{top}}^{(i)}.
+\beta_{jr}^{(p)} = (1-\mu_{jr})s_{jr} \tag{11}
 $$
 
-The script reports `PostMean` and the other posterior node statistics from the
-resampled rows in `NodeSummary`. Those estimates include resampling variation.
+## Rater pooling
 
-### Effective sample size (ESS)
-
-$$
-\mathrm{ESS}=\frac{1}{\sum_{i=1}^{N}w_i^2}.
-$$
-
-ESS is the effective number of prior samples contributing after weighting.
-It ranges from 1 to $N$; equal weights give $N$. Low ESS means the posterior
-relies on few samples. The code warns below $0.01N$: increase `n_prior` and
-check result stability. ESS measures numerical sampling adequacy, not readiness.
-
-## 6. Interpret results
-
-The requirement is a maximum acceptable system failure probability $q_{\mathrm{req}}$
-(`q_req`). Meeting it means $q_{\mathrm{top}}\le q_{\mathrm{req}}$, equivalently
-$p_{\mathrm{top}}\ge 1-q_{\mathrm{req}}$.
-
-The existing top-event output columns report the fraction of samples on each
-side of this threshold:
+For a given component, $R$ counts raters who supplied at least one technical and one organizational score. Each retained rater receives weight $\omega_r=1/R$. The paper omits the component index in the pooling equations. The rater's prior density is $f_r(p)$ and its mean, strength, and variance are $\mu_r$, $s_r$, and $V_r$.
 
 $$
-P_{\mathrm{meet}}=P(q_{\mathrm{top}}\le q_{\mathrm{req}}), \qquad
-P_{\mathrm{exc}}=P(q_{\mathrm{top}}>q_{\mathrm{req}}).
+f(p) = \sum_{r=1}^R \omega_r f_r(p) \tag{12}
 $$
 
-`PriorPmeet` / `PostPmeet` estimate the probability that the requirement is met;
-`PriorPexc` / `PostPexc` report its complement. These summarize uncertainty about
-meeting the threshold. The estimated mission success probability is:
-
 $$
-E[p_{\mathrm{top}}]=1-E[q_{\mathrm{top}}].
+V_r = \frac{\alpha_r^{(p)}\beta_r^{(p)}}{\left(\alpha_r^{(p)}+\beta_r^{(p)}\right)^2\left(\alpha_r^{(p)}+\beta_r^{(p)}+1\right)}
+    = \frac{\mu_r(1-\mu_r)}{s_r+1} \tag{13}
 $$
 
-For example, if $q_{\mathrm{req}}=0.10$ and 80% of posterior samples are at or
-below 0.10, `PostPmeet` is 0.80. This does not mean mission success is 0.80.
+$$
+\bar{\mu} = \sum_{r=1}^R \omega_r \mu_r \tag{14}
+$$
 
-Summaries use population standard deviations and Hazen percentiles.
-Threshold statistics are reported only for the top event.
+$$
+V_{\mathrm{within}} = \sum_{r=1}^R \omega_r V_r \tag{15}
+$$
 
-## Model assumptions
+$$
+V_{\mathrm{between}} = \sum_{r=1}^R \omega_r \left(\mu_r-\bar{\mu}\right)^2 \tag{16}
+$$
 
-The score mappings, prior component independence, and comparability of tests are modeling assumptions. Predictive accuracy requires validation with relevant evidence.
+$$
+V_{\mathrm{pool}} = V_{\mathrm{within}}+V_{\mathrm{between}} \tag{17}
+$$
+
+The mixture retains uncertainty within raters' priors and differences between their means. For each draw and component, sample a rater according to the pooling weights, then sample the selected Beta prior.
+
+## Uncertainty propagation
+
+Independently draw from each pooled prior in iteration $i$. Convert each basic-event success probability to failure probability and combine the $M$ events. The model in the paper has seven basic events.
+
+$$
+q_j^{(i)} = 1-p_j^{(i)} \tag{18}
+$$
+
+$$
+q_{top,pri}^{(i)} = 1-\prod_{j=1}^M \left(1-q_j^{(i)}\right) \tag{19}
+$$
+
+The $N$ draws approximate the prior distribution of the top-event failure probability. The independence assumption applies to the Monte Carlo draws for the basic events.
+
+## Belief updating with test evidence
+
+The update uses $N_t$ comparable trials with $K_t$ observed failures. It assumes conditionally independent binary outcomes and a constant failure probability across the trials. Test outcomes must apply to the assessed element in its mission role and current configuration.
+
+$$
+q_{top,post} \propto q_{top,pri} \times L \tag{20}
+$$
+
+$$
+L_i = p\left(K_t \mid N_t,q_{top,pri}^{(i)}\right)
+    = \binom{N_t}{K_t}\left(q_{top,pri}^{(i)}\right)^{K_t}
+      \left(1-q_{top,pri}^{(i)}\right)^{N_t-K_t} \tag{21}
+$$
+
+$$
+w_i = \frac{L_i}{\sum_{k=1}^N L_k} \tag{22}
+$$
+
+The paper estimates the posterior mean and variance from the weighted prior draws. The effective sample size (ESS) indicates how concentrated the weights are.
+
+$$
+\mu_{post} \approx \sum_{i=1}^N w_i q_{top,pri}^{(i)} \tag{23}
+$$
+
+$$
+\sigma_{post}^2 \approx \sum_{i=1}^N w_i \left(q_{top,pri}^{(i)}-\mu_{post}\right)^2 \tag{24}
+$$
+
+$$
+\mathrm{ESS} = \frac{1}{\sum_{i=1}^N w_i^2} \tag{25}
+$$
+
+## How the Python script reports results
+
+The [standalone script](../Singular%20Python%20Script/lvreadiness.py) calculates in failure space using the equivalent fault-tree logic. It evaluates the likelihood directly and omits the binomial coefficient because it cancels during normalization. If the total likelihood is zero or invalid, the script stops.
+
+The script resamples whole Monte Carlo rows using the normalized weights, keeping each component and branch paired with its top event. The posterior means and standard deviations in the results workbook summarize those resampled rows. Equations (23) and (24) describe the paper's direct weighted estimates.

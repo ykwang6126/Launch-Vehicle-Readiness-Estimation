@@ -16,23 +16,23 @@ Engineering assessments provide an initial estimate of failure risk. Test outcom
 
 ```text
 Singular Python Script/
-  lvreadiness.py                 Analysis script
-  Inputs_sheet.xlsx              Example input workbook
-  Indicators_Definition_v2.xlsx  Indicator definitions
-  requirements.txt              Python dependencies
-  USER_TUTORIAL.md                User walkthrough
-  USER_TUTORIAL.docx              Editable tutorial
-  flowchart_and_inputs_outputs.md
+  lvreadiness.py
+  requirements.txt
+  Inputs_sheet.xlsx
 docs/
-  mathematical_model.md          Equations and assumptions
-  figures/                       Framework diagram
+  Indicators_Definition_v2.xlsx
+  USER_TUTORIAL.md
+  USER_TUTORIAL.docx
+  flowchart_and_inputs_outputs.md
+  mathematical_model.md
+  figures/
 ```
 
-Keep `Inputs_sheet.xlsx` next to `lvreadiness.py`.
+Keep `Inputs_sheet.xlsx` next to `lvreadiness.py`. Use the [indicator definitions](docs/Indicators_Definition_v2.xlsx) when preparing assessments.
 
-- [User tutorial](Singular%20Python%20Script/USER_TUTORIAL.md) for setup, workbook preparation, and interpreting results.
-- [Technical reference](Singular%20Python%20Script/flowchart_and_inputs_outputs.md) for the execution flow and input and output definitions.
-- [Mathematical model](docs/mathematical_model.md) for score mapping, rater pooling, the fault tree, and the update with test evidence.
+- [User tutorial](docs/USER_TUTORIAL.md) for setup, workbook preparation, and interpreting results.
+- [Technical reference](docs/flowchart_and_inputs_outputs.md) for the execution flow and input and output definitions.
+- [Mathematical model](docs/mathematical_model.md) for the equations and notation from the SciTech paper.
 
 ## Quick Start
 

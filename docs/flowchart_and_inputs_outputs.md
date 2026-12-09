@@ -1,6 +1,6 @@
 # LVReadiness: flowchart and inputs/outputs
 
-Guide to [lvreadiness.py](lvreadiness.py). Section numbers below match the numbered `# %%` headings in the script.
+Guide to [lvreadiness.py](../Singular%20Python%20Script/lvreadiness.py). Section numbers below match the numbered `# %%` headings in the script.
 
 This guide follows the current single-script implementation. Section 7 was removed with the custom plot settings, so numbering jumps from 6 to 8. The diagrams use section numbers rather than line numbers, which move when comments are edited.
 
@@ -77,7 +77,7 @@ flowchart LR
 
 ### Workbook inputs
 
-The current `input_file` setting points to [Inputs_sheet.xlsx](Inputs_sheet.xlsx) beside the script. `Indicators_Definition_v2.xlsx` is provided as a reference and is not read by the script.
+The current `input_file` setting points to [Inputs_sheet.xlsx](../Singular%20Python%20Script/Inputs_sheet.xlsx) beside the script. [`Indicators_Definition_v2.xlsx`](Indicators_Definition_v2.xlsx) is provided as a reference and is not read by the script.
 
 | Column | Meaning | Used for |
 |---|---|---|
