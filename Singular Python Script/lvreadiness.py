@@ -1,55 +1,57 @@
-"""Launch vehicle readiness analysis, rebuilt as one sigular script.
-Reads MATLAB_Input and runs the Monte Carlo and Bayesian readiness analysis.
+"""Launch vehicle readiness analysis in one Python script.
+Reads an Excel worksheet and runs the Monte Carlo and Bayesian readiness analysis.
 Saves plots, result tables, and the settings used for each run.
 """
 
 # %% 1. Imports
-# MATLAB references below use line numbers in:
-#   MATLAB Baseline/mc_faulttree_bayes_demo_v13.m
-# MATLAB helper functions are written inline here, from top to bottom.
+from argparse import ArgumentParser
 from datetime import datetime
 from pathlib import Path
-import json #need for saving outputs
-import warnings #gives warnings without ending the code
+from tempfile import mkdtemp
+import json
+import math
+import warnings  #gives warnings without ending the code
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.patches import FancyBboxPatch
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from scipy.stats import beta as beta_distribution
 
 
-# %% 2. Input and output locations
-# MATLAB lines 19-24: mfilename('fullpath') and fileparts(scriptPath).
-# Resolve paths relative to this file, regardless of where Python is launched. Finds folder with the python script.
-script_dir = Path(__file__).resolve().parent
+# %% 2. Workbook, worksheet, and run name
+workbook_name = "Inputs_sheet.xlsx"  # Check the workbook name.
+worksheet_name = "Assessments"      # Check the worksheet tab name.
+run_name = ""                       # Optional. Leave blank for a timestamp.
 
-# MATLAB line 26: inputFile = fullfile(scriptDir, "Inputs_sheet.xlsx").
-# Read the workbook beside this script. Builds path to the input workbook
-input_file = script_dir / "Inputs_sheet.xlsx"
-input_sheet = "MATLAB_Input"
+# Relative workbook paths start beside this script.
+script_dir = Path(__file__).resolve().parent
+parser = ArgumentParser(description="Estimate launch vehicle readiness from an Excel worksheet.")
+parser.add_argument("--input", type=Path, default=Path(workbook_name), help="Excel workbook path")
+parser.add_argument("--sheet", default=worksheet_name, help="Excel worksheet tab name")
+parser.add_argument("--run-name", default=run_name, help="Optional name for the output folder")
+arguments = parser.parse_args()
+input_file = (script_dir / arguments.input).resolve()
+input_sheet = arguments.sheet
+run_name = arguments.run_name.strip()
+if len(run_name) > 70 or any(not (char.isalnum() or char in " -_") for char in run_name):
+    parser.error("Run names can use up to 70 letters, digits, spaces, hyphens, or underscores.")
 
 # Define output locations; section 21 creates the folders after the analysis.
-# MATLAB lines 27-30 and 36: outputRoot, runStamp, runDir, tablesFile,
-# and figuresDir. Folder creation/checks in lines 33-35 and 37 are deferred.
 output_root = script_dir / "outputs"
 run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
-run_dir = output_root / f"run_{run_stamp}"
-tables_file = run_dir / "results.xlsx"
-figures_dir = run_dir / "figures"
 
 # %% 3. Monte Carlo settings
-# MATLAB line 16: rng(1), for the repeatable random seed.
 random_seed = 1
 rng = np.random.default_rng(random_seed)
-# A fixed seed makes Python runs repeatable. It does not reproduce MATLAB's
-# exact random draws, even when both programs use seed 1.
+# A fixed seed makes repeated runs comparable in the same Python environment.
 
-n_prior = 200_000       # MATLAB line 39: N = 200e3 (prior samples).
-n_posterior = 50_000   # MATLAB line 40: Mpost = 50000 (posterior resamples).
+n_prior = 200_000       # Number of prior samples.
+n_posterior = 50_000   # Number of posterior resamples.
 
 
-# %% 4. Score-to-parameter mappings (unchanged from MATLAB v13)
-# MATLAB lines 43-46: scoreLevels, muTLevels, mOLevels, and sOLevels.
+# %% 4. Score-to-parameter mappings
 # Corresponding positions in these arrays describe the same score level.
 score_levels = np.array([0, 1, 2, 3, 4], dtype=float)
 
@@ -62,34 +64,38 @@ s_o_levels = np.array([4, 8, 12, 16, 20], dtype=float)
 
 
 # %% 5. Lifecycle phase settings
-# MATLAB lines 48-49: phaseLevels and lambdaLevels.
 # Each phase uses the strength multiplier at the same position below.
 phase_levels = ["SFR", "PDR", "CDR", "TRR", "SVR"]
 lambda_levels = np.array([0.7, 1.0, 1.3, 1.6, 2.0])
 
 
 # %% 6. Component and basic-event order
-# MATLAB lines 51-58: componentOrder; line 60: basicEventOrder.
 # Keep these lists aligned: each component corresponds to one failure event.
-# Names match the MATLAB baseline and its input workbook.
 component_order = ["Concept", "Design Verification", "Manufacturing", "Assembly and Integration", "Impl. Verification", "Operation Setup", "Operation Execution",]
 
 basic_event_order = ["q_C", "q_Vd", "q_M", "q_I", "q_Vi", "q_S", "q_E"]
 
 
-# %% 8. Load only the MATLAB_Input worksheet
-# MATLAB line 32: assert(isfile(inputFile), ...).
+# %% 8. Load the selected worksheet
 if not input_file.is_file():
-    raise FileNotFoundError(f"Input workbook not found: {input_file}")
+    raise FileNotFoundError(
+        f"Input workbook not found: {input_file}. Set workbook_name in section 2 or pass --input."
+    )
 
-# MATLAB lines 71-72: inputTable = readtable(inputFile, 'Sheet', ...).
 # Keep blank cells empty and preserve text IDs such as NA.
-input_table = pd.read_excel(
-    input_file, sheet_name=input_sheet, dtype=object, keep_default_na=False,
-)
+print(f"Input workbook: {input_file}")
+print(f"Worksheet: {input_sheet}")
+with pd.ExcelFile(input_file, engine="openpyxl") as workbook:
+    if input_sheet not in workbook.sheet_names:
+        available_sheets = ", ".join(repr(name) for name in workbook.sheet_names)
+        raise ValueError(
+            f"Worksheet {input_sheet!r} was not found. Available tabs: {available_sheets}. "
+            "Set worksheet_name in section 2 or pass --sheet."
+        )
+    input_table = pd.read_excel(workbook, sheet_name=input_sheet, dtype=object, keep_default_na=False)
 
 # Clean text once, instead of repeating this for each column later.
-# MATLAB stripText (lines 450-454). Numbers are converted back where needed.
+# Numbers are converted back where needed.
 for column in input_table.columns:
     input_table[column] = input_table[column].fillna("")
     input_table[column] = input_table[column].astype(str)
@@ -97,13 +103,11 @@ for column in input_table.columns:
 
 
 # %% 9. Read the lifecycle phase
-# MATLAB lines 74-75 and 549-564: read and validate the lifecycle phase.
 # Use the exact worksheet heading instead of searching for spelling variants.
 phase_column = "Lifecycle Phase"
 if phase_column not in input_table.columns:
-    raise ValueError("MATLAB_Input needs a Lifecycle Phase column.")
+    raise ValueError(f"Worksheet {input_sheet!r} needs a Lifecycle Phase column.")
 
-# MATLAB lines 554-560: strip text, omit blanks, require one phase ignoring case.
 phase_entries = input_table[phase_column].str.upper()
 phase_entries = phase_entries[phase_entries != ""]
 if phase_entries.empty:
@@ -111,7 +115,6 @@ if phase_entries.empty:
 if phase_entries.nunique() != 1:
     raise ValueError("Lifecycle phase column must contain one unique phase.")
 
-# MATLAB lines 558 and 561-563: select the phase and its lambda multiplier.
 phase_name = phase_entries.iloc[0]
 if phase_name not in phase_levels:
     raise ValueError(f"Unsupported lifecycle phase: {phase_name}")
@@ -120,12 +123,11 @@ lambda_phase = lambda_levels[phase_position]
 
 
 # %% 10. Reads and validates the test evidence and required failure probability
-# MATLAB line 76 and helpers at lines 566-597.
 # A setting can appear once or repeat, but all its nonblank values must agree.
 settings = []
 for setting_name in ["n_test", "k_fail", "q_req"]:
     if setting_name not in input_table.columns:
-        raise ValueError(f"MATLAB_Input is missing column: {setting_name}")
+        raise ValueError(f"Worksheet {input_sheet!r} is missing column: {setting_name}")
 
     values = input_table[setting_name]
     values = values[values != ""]
@@ -143,7 +145,6 @@ for setting_name in ["n_test", "k_fail", "q_req"]:
 # Assign the three values in the same order as the loop above.
 n_test, k_fail, q_req = settings
 
-# MATLAB lines 571-574: check integer counts and probability bounds.
 if n_test < 0 or not n_test.is_integer():
     raise ValueError("n_test must be a nonnegative integer.")
 if k_fail < 0 or not k_fail.is_integer():
@@ -158,19 +159,15 @@ k_fail = int(k_fail)
 
 
 # %% 11. Cleans and checks the assessment rows
-# MATLAB line 77 calls cleanMatlabInput (defined at lines 339-376).
-# MATLAB lines 340-344: check the required assessment columns.
 required_columns = ["Branch", "Component", "Indicator", "Cat", "Z", "RaterID"]
 for column in required_columns:
     if column not in input_table.columns:
-        raise ValueError(f"MATLAB_Input is missing column: {column}")
+        raise ValueError(f"Worksheet {input_sheet!r} is missing column: {column}")
 
 # Excel row 1 contains headers, so the first data row is row 2.
-# MATLAB line 346: record SourceRow. Text was already cleaned in section 8.
 input_table["SourceRow"] = np.arange(2, len(input_table) + 2)
 
 # Ignore rows with no assessment content, even if they contain run settings.
-# MATLAB lines 350-360: remove rows with no assessment information.
 assessment_columns = required_columns.copy()
 if "Status" in input_table.columns:
     assessment_columns.append("Status")
@@ -184,9 +181,8 @@ for row_index in input_table.index:
 
 input_table = input_table.drop(index=empty_rows)
 if input_table.empty:
-    raise ValueError("MATLAB_Input has no assessment rows.")
+    raise ValueError(f"Worksheet {input_sheet!r} has no assessment rows.")
 
-# MATLAB line 361 calls canonicalizeComponentNames (lines 599-619).
 # Read each component name, recognize its spelling, and write the standard name. Standardizes Spelling
 for row_index in input_table.index:
     component_name = input_table.loc[row_index, "Component"]
@@ -228,7 +224,6 @@ for row_index in input_table.index:
 
     input_table.loc[row_index, "Component"] = component_name
 
-# MATLAB lines 362-367: uppercase Cat and validate row labels/categories.
 input_table["Cat"] = input_table["Cat"].str.upper()
 for column in ["Branch", "Component", "Indicator"]:
     if (input_table[column] == "").any():
@@ -237,7 +232,6 @@ if not input_table["Cat"].isin(["T", "O"]).all():
     raise ValueError("Cat must be T or O on every assessment row.")
 
 # Only the explicit status 'Unable to assess' excludes a row (ignoring case).
-# MATLAB lines 368-374: mark unassessed rows and require their Z cells blank.
 input_table["Unassessed"] = False
 if "Status" in input_table.columns:
     status = input_table["Status"].str.lower()
@@ -246,28 +240,22 @@ score_is_filled = input_table["Z"] != ""
 unassessed_row_has_score = input_table["Unassessed"] & score_is_filled
 if unassessed_row_has_score.any():
     raise ValueError("Rows marked Unable to assess must have blank Z. Clear the score explicitly.")
-# MATLAB line 375: toNumericColumn converts scores (helper at lines 591-597).
 input_table["Z"] = pd.to_numeric(input_table["Z"], errors="coerce")
 
 
 # %% 12. Turns individual indicator scores into one assessment profile for each component and rater
-# MATLAB line 78 calls buildProfiles (defined at lines 378-428).
 # Average T and O separately for each person and component.
-# MATLAB lines 379-381: require all components and reject unknown names.
 # Coverage checking uses validateComponentCoverage (lines 621-629).
 for component in component_order:
     if not (input_table["Component"] == component).any():
         raise ValueError(f"Missing required component: {component}")
 if not input_table["Component"].isin(component_order).all():
-    raise ValueError("MATLAB_Input contains an unknown Component.")
-# MATLAB lines 390-391: require a nonblank rater ID for every assessment row.
+    raise ValueError(f"Worksheet {input_sheet!r} contains an unknown Component.")
 if (input_table["RaterID"] == "").any():
     raise ValueError("RaterID must be filled on every assessment row.")
 
-# MATLAB lines 382-383: expectedBranches, aligned with componentOrder.
 expected_branches = ["Design", "Design", "Implementation", "Implementation", "Implementation", "Operation", "Operation",]
 # Check the assessments before calculating the profile averages.
-# MATLAB lines 384-388: each component must belong to its expected branch.
 for component_index in range(len(component_order)):
     component = component_order[component_index]
     expected_branch = expected_branches[component_index]
@@ -277,7 +265,6 @@ for component_index in range(len(component_order)):
         if branch.lower() != expected_branch.lower():
             raise ValueError(f"Wrong Branch for component {component}.")
 
-# MATLAB lines 406-408: a rater cannot assess the same indicator twice, checks if there is repitition
 # within the same component. Compare indicator names in lowercase.
 assessment_names = input_table[["Component", "RaterID", "Indicator"]].copy()
 assessment_names["Indicator"] = assessment_names["Indicator"].str.lower()
@@ -288,7 +275,6 @@ if duplicate_rows.any():
     rater_id = duplicate["RaterID"]
     raise ValueError(f"Duplicate indicator within {component} / {rater_id}.")
 
-# MATLAB lines 409-419: warn about unassessed rows and check usable scores.
 excluded_rows = input_table.loc[input_table["Unassessed"] == True]
 if not excluded_rows.empty:
     excel_rows = excluded_rows["SourceRow"].tolist()
@@ -305,7 +291,7 @@ for row_index in scored_input.index:
 if len(bad_rows) > 0:
     raise ValueError(f"Invalid Z at Excel rows {bad_rows}. Scores must be between 0 and 4.")
 
-# Build one summary row (technical score and organizational score) for each component and rater. MATLAB lines 394-424.
+# Build one summary row (technical score and organizational score) for each component and rater.
 profile_rows = []
 # Read the component and its branch from the same position in their lists.
 for component_index in range(len(component_order)):
@@ -341,28 +327,24 @@ for component_index in range(len(component_order)):
         }
         profile_rows.append(profile)
 
-# MATLAB line 78: the completed table is called raterTable.
 rater_table = pd.DataFrame(profile_rows)
 
 
 # %% 13. converts each rater profile’s average scores into three model parameters (base mean success probability, multiplier, beta-distribution strength) using the mappings defined in section 4
-# MATLAB lines 80-84: calculate parameters from scores, not Excel formulas.
 # Work through one component/rater profile at a time.
 # .loc[row_index, "column"] reads or writes one cell in the table.
 for row_index in rater_table.index:
     technical_score = rater_table.loc[row_index, "Z_T"]
     organizational_score = rater_table.loc[row_index, "Z_O"]
 
-    # MATLAB line 82: find the base success probability from the technical score.
-    # np.interp finds the value between the score levels, like MATLAB interp1.
+    # np.interp finds the value between the score levels.
     # Example: score 2.5 gives (0.75 + 0.88) / 2 = 0.815.
     base_success_probability = np.interp(technical_score, score_levels, mu_t_levels)
 
-    # MATLAB lines 83-84: find the multiplier and strength from the O score.
     organizational_multiplier = np.interp(organizational_score, score_levels, m_o_levels)
     base_strength = np.interp(organizational_score, score_levels, s_o_levels)
 
-    # Save these values using the same column names as MATLAB.
+    # Save these values in the rater parameter table.
     rater_table.loc[row_index, "mu_T"] = base_success_probability
     rater_table.loc[row_index, "m_O"] = organizational_multiplier
     rater_table.loc[row_index, "s_O"] = base_strength
@@ -377,20 +359,17 @@ for row_index in rater_table.index:
     organizational_multiplier = rater_table.loc[row_index, "m_O"]
     base_strength = rater_table.loc[row_index, "s_O"]
 
-    # MATLAB line 85: multiply the base mean by the organizational multiplier.
     mean_success_probability = base_success_probability * organizational_multiplier
 
-    # Keep the mean between 0.01 and 0.99, just as MATLAB does.
+    # Keep the mean between 0.01 and 0.99.
     if mean_success_probability < 0.01:
         mean_success_probability = 0.01
     elif mean_success_probability > 0.99:
         mean_success_probability = 0.99
 
-    # MATLAB line 88: adjust the strength for the lifecycle phase.
     # At a fixed mean, a larger strength gives a narrower Beta distribution.
     strength = base_strength * lambda_phase
 
-    # MATLAB lines 89-90: calculate the two Beta parameters.
     mean_failure_probability = 1 - mean_success_probability
     alpha = mean_success_probability * strength
     beta = mean_failure_probability * strength
@@ -401,19 +380,14 @@ for row_index in rater_table.index:
     rater_table.loc[row_index, "alpha_p"] = alpha
     rater_table.loc[row_index, "beta_p"] = beta
 
-# %% 15. Display the calculated parameters
-# MATLAB lines 94-97 print phase, test settings, and the profile count.
-# Displaying the parameter table is added so we can inspect this step.
-print(f"Lifecycle phase: {phase_name} -> lambda = {lambda_phase:.2f}")
-print(f"Test evidence: n = {n_test}, k_fail = {k_fail}, q_req = {q_req:.3f}")
+# %% 15. Report the run settings
+print(f"Lifecycle phase: {phase_name} (strength multiplier {lambda_phase:.2f})")
+print(f"Test evidence: {k_fail} failures in {n_test} tests, threshold {q_req:.2f}")
 print(f"Assessment rows: {len(input_table)}; component/rater profiles: {len(rater_table)}")
 
-parameter_columns = ["Component", "RaterID", "Z_T", "Z_O", "mu_T", "m_O", "s_O", "mu", "strength", "alpha_p", "beta_p",]
-parameter_table = rater_table[parameter_columns]
-print(parameter_table.to_string(index=False))
 
 # %% 16. combines the rater distributions for each component and generates its prior Monte Carlo samples, before using test evidence.
-# MATLAB lines 99-158. Each column holds one component's failure probabilities.
+# Each column holds one component's failure probabilities.
 # Each row represents one possible combination of component probabilities.
 #ombines the rater distributions for each component and generates that component’s prior probability samples
 number_of_components = len(component_order)
@@ -430,17 +404,17 @@ for component_index in range(number_of_components):
     if number_of_profiles == 0:
         raise ValueError(f"Component {component} has no usable assessments.")
 
-    # 2. Give each profile equal weight. MATLAB lines 116-117.
+    # 2. Give each profile equal weight.
     profile_weight = 1 / number_of_profiles
     weights = np.full(number_of_profiles, profile_weight)
     rater_table.loc[belongs_to_component, "WeightWithinComponent"] = profile_weight
 
-    # Use arrays so multiplication is element by element, like MATLAB .*.
+    # Use arrays so multiplication is element by element.
     means = component_profiles["mu"].to_numpy()
     alphas = component_profiles["alpha_p"].to_numpy()
     betas = component_profiles["beta_p"].to_numpy()
 
-    # 3. Calculate the pool mean and variance. MATLAB lines 122-128.
+    # 3. Calculate the pool mean and variance.
     # With equal weights, a weighted average is just the ordinary mean.
     strengths = alphas + betas
     variance_denominator = strengths**2 * (strengths + 1)
@@ -452,19 +426,7 @@ for component_index in range(number_of_components):
     between_rater_variance = np.mean(differences_from_pool_mean**2)
     pool_variance = within_rater_variance + between_rater_variance
 
-    # 4. Calculate a single Beta approximation. MATLAB lines 130-139.
-    # We will sample the original mixture, not this approximation.
-    moment_matched_strength = pool_mean * (1 - pool_mean) / pool_variance - 1
-    if moment_matched_strength > 0:
-        moment_matched_alpha = pool_mean * moment_matched_strength
-        moment_matched_beta = (1 - pool_mean) * moment_matched_strength
-    else:
-        moment_matched_strength = np.nan
-        moment_matched_alpha = np.nan
-        moment_matched_beta = np.nan
-
-    # 5. Select a profile for each sample, then draw its success probability.
-    # MATLAB lines 143-150. Profile positions start at zero in Python.
+    # 4. Select a rater profile for each sample, then draw its success probability.
     selected_profiles = rng.choice(number_of_profiles, size=n_prior, replace=True, p=weights)
     success_samples = np.zeros(n_prior)
 
@@ -477,10 +439,9 @@ for component_index in range(number_of_components):
             draws = rng.beta(alpha, beta, size=number_of_draws)
             success_samples[uses_this_profile] = draws
 
-    # MATLAB line 151: convert success probabilities into failure probabilities.
     q[:, component_index] = 1 - success_samples
 
-    # 6. Save this component's summary. MATLAB lines 153-158.
+    # 5. Save this component's summary.
     component_summary = {
         "BasicEvent": basic_event_order[component_index],
         "Branch": component_profiles.iloc[0]["Branch"],
@@ -490,21 +451,15 @@ for component_index in range(number_of_components):
         "WithinRaterVariance": within_rater_variance,
         "BetweenRaterVariance": between_rater_variance,
         "PoolVariance": pool_variance,
-        "MomentMatchedStrength": moment_matched_strength,
-        "MomentMatchedAlpha": moment_matched_alpha,
-        "MomentMatchedBeta": moment_matched_beta,
         "MeanZT": component_profiles["Z_T"].mean(),
         "MeanZO": component_profiles["Z_O"].mean(),
     }
     pool_summary_rows.append(component_summary)
 
 pool_summary = pd.DataFrame(pool_summary_rows)
-print("\nComponent pool summary:")
-print(pool_summary.to_string(index=False))
 
 
 # %% 17. Calculate the branch and top-event failure probabilities
-# MATLAB line 169 calls faultTreeNodes, defined at lines 480-488.
 # q[:, 0] means all sample rows from the first component column.
 q_concept = q[:, 0]
 q_design_verification = q[:, 1]
@@ -521,18 +476,8 @@ q_implementation = 1 - (1 - q_manufacturing) * (1 - q_integration) * (1 - q_impl
 q_operation = 1 - (1 - q_operation_setup) * (1 - q_operation_execution)
 q_top = 1 - (1 - q_design) * (1 - q_implementation) * (1 - q_operation)
 
-# MATLAB lines 171-175
-print("\nPrior branch and top-event results:")
-print(f"q_dsgn: mean = {np.mean(q_design):.6f}, std = {np.std(q_design, ddof=0):.6f}")
-print(f"q_impl: mean = {np.mean(q_implementation):.6f}, std = {np.std(q_implementation, ddof=0):.6f}")
-print(f"q_op:   mean = {np.mean(q_operation):.6f}, std = {np.std(q_operation, ddof=0):.6f}")
-print(f"q_top:  mean = {np.mean(q_top):.6f}, std = {np.std(q_top, ddof=0):.6f}")
-
-
 # %% 18. updates the prior samples using the observed test results, producing posterior samples.
-# MATLAB lines 177-191 and posteriorWeights at lines 438-448.
 # The likelihood is q_top**k_fail * (1 - q_top)**(n_test - k_fail).
-# Calculate it directly here, rather than using MATLAB's logarithmic form.
 if not np.isfinite(q_top).all() or (q_top < 0).any() or (q_top > 1).any():
     raise ValueError("Failure-probability samples must be finite and within [0, 1].")
 
@@ -547,7 +492,6 @@ if not np.isfinite(total_likelihood) or total_likelihood <= 0:
 posterior_weights = likelihood / total_likelihood
 
 effective_sample_size = 1 / np.sum(posterior_weights**2)
-print(f"\nPosterior effective sample size: {effective_sample_size:.1f} of {n_prior}")
 if effective_sample_size < 0.01 * n_prior:
     warnings.warn("Posterior effective sample size is low. Increase n_prior.")
 
@@ -560,8 +504,7 @@ q_operation_posterior = q_operation[posterior_indices]
 q_top_posterior = q_top[posterior_indices]
 
 
-# %% 19. summarizes the prior and posterior samples for all 11 fault-tree nodes: seven components, three branches, and the top event. for the terminal output
-# MATLAB lines 193-199 and buildNodeSummary at lines 490-515.
+# %% 19. Summarize prior and posterior samples for the 11 fault-tree nodes
 node_names = basic_event_order + ["q_dsgn", "q_impl", "q_op", "q_top"]
 prior_nodes = np.column_stack((q, q_design, q_implementation, q_operation, q_top))
 posterior_nodes = np.column_stack((q_posterior, q_design_posterior, q_implementation_posterior, q_operation_posterior, q_top_posterior,))
@@ -581,7 +524,7 @@ for node_index in range(len(node_names)):
         posterior_exceeds = np.mean(posterior_samples > q_req)
 
     # 3. Build one summary row. Keys are column names; values are results.
-    # method="hazen" matches MATLAB's percentile convention.
+    # Use the Hazen method for sample percentiles.
     summary_row = {
         "Node": node_name,
         "PriorNSamples": len(prior_samples),
@@ -608,94 +551,35 @@ for node_index in range(len(node_names)):
 # Combine the dictionaries into a table with one row per node.
 node_summary = pd.DataFrame(node_summary_rows)
 
-print("\nPrior and posterior summary:")
-print(node_summary.to_string(index=False))
-
-
-# %% 20. Compare pooling distributions with averaging scores
-# MATLAB lines 201-223 and sampleLegacyComponentFailures at lines 456-478.
-# This second method averages the retained profile scores within each component
-# before building one Beta distribution. It is a separate comparison run.
-q_legacy = np.zeros((n_prior, number_of_components))
-
-# 1. Average the scores and calculate one Beta distribution per component.
-for component_index in range(number_of_components):
-    component = component_order[component_index]
-    component_profiles = rater_table.loc[rater_table["Component"] == component]
-
-    mean_technical_score = component_profiles["Z_T"].mean()
-    mean_organizational_score = component_profiles["Z_O"].mean()
-
-    base_success_probability = np.interp(mean_technical_score, score_levels, mu_t_levels)
-    organizational_multiplier = np.interp(mean_organizational_score, score_levels, m_o_levels)
-    base_strength = np.interp(mean_organizational_score, score_levels, s_o_levels)
-
-    mean_success_probability = base_success_probability * organizational_multiplier
-    if mean_success_probability < 0.01:
-        mean_success_probability = 0.01
-    elif mean_success_probability > 0.99:
-        mean_success_probability = 0.99
-
-    strength = base_strength * lambda_phase
-    alpha = mean_success_probability * strength
-    mean_failure_probability = 1 - mean_success_probability
-    beta = mean_failure_probability * strength
-
-    # Draw success probabilities, then convert them to failure probabilities.
-    success_samples = rng.beta(alpha, beta, size=n_prior)
-    q_legacy[:, component_index] = 1 - success_samples
-
-# 2. Apply the same fault-tree equations as section 17.
-q_design_legacy = 1 - (1 - q_legacy[:, 0]) * (1 - q_legacy[:, 1])
-q_implementation_legacy = 1 - ((1 - q_legacy[:, 2]) * (1 - q_legacy[:, 3]) * (1 - q_legacy[:, 4]))
-q_operation_legacy = 1 - (1 - q_legacy[:, 5]) * (1 - q_legacy[:, 6])
-q_top_legacy = 1 - ((1 - q_design_legacy) * (1 - q_implementation_legacy) * (1 - q_operation_legacy))
-
-# 3. Calculate the likelihood and weights directly, just as in section 18.
-legacy_likelihood = q_top_legacy**k_fail * (1 - q_top_legacy)**number_of_successes
-total_legacy_likelihood = np.sum(legacy_likelihood)
-
-# Direct likelihoods can round to zero when the number of tests is large.
-if not np.isfinite(total_legacy_likelihood) or total_legacy_likelihood <= 0:
-    raise ValueError("Comparison likelihoods are zero or invalid. Cannot calculate posterior weights.")
-
-legacy_weights = legacy_likelihood / total_legacy_likelihood
-
-# 4. Resample the comparison top-event probabilities using these weights.
-legacy_posterior_indices = rng.choice(n_prior, size=n_posterior, replace=True, p=legacy_weights)
-q_top_legacy_posterior = q_top_legacy[legacy_posterior_indices]
-
-# 5. Save one dictionary row for each method's statistics.
-methods = ["Scores averaged across profiles", "Exact equal-weight linear pool"]
-comparison_priors = [q_top_legacy, q_top]
-comparison_posteriors = [q_top_legacy_posterior, q_top_posterior]
-comparison_rows = []
-
-for method_index in range(len(methods)):
-    prior_samples = comparison_priors[method_index]
-    posterior_samples = comparison_posteriors[method_index]
-    comparison_row = {
-        "Method": methods[method_index],
-        "PriorMean": np.mean(prior_samples),
-        "PriorStd": np.std(prior_samples, ddof=0),
-        "PriorP95": np.percentile(prior_samples, 95, method="hazen"),
-        "PostMean": np.mean(posterior_samples),
-        "PostP95": np.percentile(posterior_samples, 95, method="hazen"),
+# %% 20. Summarize top-event failure probability for the workbook and terminal
+top_event = node_summary.iloc[-1]
+top_event_summary = pd.DataFrame([
+    {
+        "Belief": belief,
+        "Mean": top_event[f"{prefix}Mean"],
+        "SD": top_event[f"{prefix}Std"],
+        "Median": top_event[f"{prefix}Median"],
+        "95th percentile": top_event[f"{prefix}P95"],
+        "Probability above threshold": top_event[f"{prefix}Pexc"],
     }
-    comparison_rows.append(comparison_row)
-
-pooling_comparison = pd.DataFrame(comparison_rows)
-print("\nTop-event method comparison:")
-print(pooling_comparison.to_string(index=False))
+    for belief, prefix in (("Prior", "Prior"), ("Posterior", "Post"))
+])
 
 
 # %% 21. creates the output folders and plots the success-probability distributions for each component.
-# MATLAB lines 33-37: create a new folder for this run. Do not overwrite a run.
 output_root.mkdir(exist_ok=True)
-run_dir.mkdir(exist_ok=False)
+folder_name = f"run_{run_name or run_stamp}"
+run_dir = output_root / folder_name
+try:
+    run_dir.mkdir()
+except FileExistsError:
+    run_dir = Path(mkdtemp(prefix=f"{folder_name}_", dir=output_root))
+tables_file = run_dir / "results.xlsx"
+figures_dir = run_dir / "figures"
+component_figures_dir = figures_dir / "components"
 figures_dir.mkdir()
+component_figures_dir.mkdir()
 
-# MATLAB lines 160-162 call plotComponentPool (lines 517-547).
 # We draw these figures here, after all analysis calculations are finished.
 # The horizontal axis is SUCCESS probability p, not failure probability q.
 success_grid = np.linspace(0.001, 0.999, 1500)
@@ -712,7 +596,6 @@ for component_index in range(number_of_components):
     pool_density = np.zeros(len(success_grid))
 
     # 3. Draw each rater's curve and add their contribution to the pool.
-    # MATLAB lines 524-528.
     for row_index in component_profiles.index:
 
         profile = component_profiles.loc[row_index]
@@ -728,17 +611,10 @@ for component_index in range(number_of_components):
         weighted_density = weight * rater_density
         pool_density = pool_density + weighted_density
 
-    # 4. Draw the combined distribution. MATLAB lines 531-532.
+    # 4. Draw the combined distribution.
     axes.plot(success_grid, pool_density, label="Exact equal-weight linear pool",)
 
-    # 5. Draw the single-Beta approximation. MATLAB 533-535.
-    approximate_alpha = pool_results["MomentMatchedAlpha"]
-    approximate_beta = pool_results["MomentMatchedBeta"]
-    if np.isfinite(approximate_alpha) and np.isfinite(approximate_beta):
-        approximate_density = beta_distribution.pdf(success_grid, approximate_alpha, approximate_beta)
-        axes.plot(success_grid, approximate_density, label="Moment-matched Beta (approx.)",)
-
-    # 6. Mark the mean and label the plot. MATLAB lines 538-543.
+    # 5. Mark the mean of the exact pool and label the plot.
     pool_mean = pool_results["PoolMeanP"]
     pool_variance = pool_results["PoolVariance"]
     axes.axvline(pool_mean, label="Pool mean")
@@ -748,101 +624,148 @@ for component_index in range(number_of_components):
     axes.legend()
     figure.tight_layout()
 
-    # 7. Make the filename from the standard component name.
+    # 6. Make the filename from the standard component name.
     # Example: "Design Verification" becomes "pool_design_verification".
     safe_component_name = component.lower()
     safe_component_name = safe_component_name.replace(".", "")
     safe_component_name = safe_component_name.replace(" ", "_")
     figure_name = "pool_" + safe_component_name
 
-    # 8. Save both copies and close this plot before starting the next one.
-    # MATLAB saveFigureCopies (645-654); SVG replaces MATLAB's FIG format.
-    png_file = figures_dir / f"{figure_name}.png"
-    svg_file = figures_dir / f"{figure_name}.svg"
+    # 7. Save both copies and close this plot before starting the next one.
+    png_file = component_figures_dir / f"{figure_name}.png"
+    svg_file = component_figures_dir / f"{figure_name}.svg"
     figure.savefig(png_file)
     figure.savefig(svg_file)
     plt.close(figure)
 
 
-# %% 22. creates and saves five plots of the overall system’s failure probability, q_top
-# MATLAB lines 225-294. density=True gives a probability density histogram.
-# Repeat the plotting steps explicitly so each figure is easy to follow.
-histogram_bins = 200  # Match the bin count in the MATLAB baseline for all five charts.
+# %% 22. Plot the top-event update and the failure tree
+# Use common bin edges and draw the two histograms as separate overlays.
+prior_color = "#377EB8"
+posterior_color = "#DC832A"
+ink = "#233241"
+histogram_edges = np.linspace(0, 1, 201)
 
-# MATLAB lines 226-231: prior top-event failure probability.
-figure, axes = plt.subplots()
-axes.hist(q_top, bins=histogram_bins, density=True)
-axes.set_xlabel(r"$q_{top}$")
-axes.set_ylabel("pdf")
-axes.set_title(f"Prior of $q_{{top}}$ (N={n_prior})")
-figure.tight_layout()
-figure.savefig(figures_dir / "01_prior_q_top.png")
-figure.savefig(figures_dir / "01_prior_q_top.svg")
-plt.close(figure)
-
-# MATLAB lines 233-238: posterior top-event failure probability.
-figure, axes = plt.subplots()
-axes.hist(q_top_posterior, bins=histogram_bins, density=True)
-axes.set_xlabel(r"$q_{top}$")
-axes.set_ylabel("pdf")
-axes.set_title(f"Posterior $q_{{top}}$ (k={k_fail}, n={n_test})")
-figure.tight_layout()
-figure.savefig(figures_dir / "02_posterior_q_top.png")
-figure.savefig(figures_dir / "02_posterior_q_top.svg")
-plt.close(figure)
-
-# MATLAB lines 240-253: prior and posterior on the same axes.
-figure, axes = plt.subplots()
-axes.hist([q_top, q_top_posterior], bins=histogram_bins, density=True, label=["Prior", "Posterior"])
-axes.set_xlabel(r"$q_{top}$")
-axes.set_ylabel("pdf (MC approximation)")
-axes.set_title(f"Prior and Posterior of $q_{{top}}$: k={k_fail} out of n={n_test}")
-axes.legend()
-figure.tight_layout()
-figure.savefig(figures_dir / "03_prior_vs_posterior.png")
-figure.savefig(figures_dir / "03_prior_vs_posterior.svg")
-plt.close(figure)
-
-# MATLAB lines 255-264: normalize the likelihood over a plotting grid.
-# This curve shows the test evidence alone; it is not the posterior density.
+# Normalize the likelihood over the plotting grid for comparison with the densities.
 failure_grid = np.linspace(0, 1, 2000)
 grid_likelihood = failure_grid**k_fail * (1 - failure_grid)**number_of_successes
 likelihood_area = np.trapezoid(grid_likelihood, failure_grid)
 if not np.isfinite(likelihood_area) or likelihood_area <= 0:
     raise ValueError("Plotting likelihoods are zero or invalid. Cannot normalize the curve.")
-likelihood_density = grid_likelihood / likelihood_area
 
-# MATLAB lines 266-282: overlay the normalized likelihood curve.
-figure, axes = plt.subplots()
-axes.hist([q_top, q_top_posterior], bins=histogram_bins, density=True, label=["Prior", "Posterior"])
-axes.plot(failure_grid, likelihood_density, label=f"Normalized likelihood (k={k_fail}, n={n_test})")
-axes.set_xlabel(r"$q_{top}$")
-axes.set_ylabel("pdf / normalized likelihood")
-axes.set_title(f"Prior, Posterior, and Likelihood: k={k_fail} out of n={n_test}")
-axes.legend()
-figure.tight_layout()
-figure.savefig(figures_dir / "04_prior_posterior_likelihood.png")
-figure.savefig(figures_dir / "04_prior_posterior_likelihood.svg")
+figure, axes = plt.subplots(figsize=(8.5, 5.0), layout="constrained")
+axes.set_axisbelow(True)
+axes.grid(alpha=0.20)
+axes.hist(q_top, bins=histogram_edges, density=True, color=prior_color, alpha=0.40, label="Prior")
+axes.hist(
+    q_top_posterior, bins=histogram_edges, density=True,
+    color=posterior_color, alpha=0.40, label="Posterior",
+)
+axes.plot(
+    failure_grid, grid_likelihood / likelihood_area,
+    color="#252525", linewidth=1.8, label="Normalized likelihood",
+)
+axes.set(
+    xlim=(0, 1),
+    xlabel=r"Top-event failure probability ($q_{top}$)",
+    ylabel="Density / normalized likelihood",
+    title=f"Top-event probability update · {k_fail} failures in {n_test} tests",
+)
+axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncols=3, frameon=False)
+figure.savefig(figures_dir / "01_top_event_update.png", dpi=180)
+figure.savefig(figures_dir / "01_top_event_update.svg")
 plt.close(figure)
 
-# MATLAB lines 284-295: compare the two prior pooling methods.
-figure, axes = plt.subplots()
-axes.hist([q_top_legacy, q_top], bins=histogram_bins, density=True, label=["Scores averaged across profiles", "Exact equal-weight linear pool"],)
-axes.set_xlabel(r"$q_{top}$")
-axes.set_ylabel("pdf")
-axes.set_title("Score aggregation and exact linear pool")
-axes.legend()
-figure.tight_layout()
-figure.savefig(figures_dir / "05_legacy_vs_exact_pool.png")
-figure.savefig(figures_dir / "05_legacy_vs_exact_pool.svg")
-plt.close(figure)
+# These groups match the OR gates used in section 17. Each node displays its
+# own sampled statistics, including the dependence after posterior resampling.
+tree_groups = [
+    ("q_dsgn", "Design", [("q_C", "Concept"), ("q_Vd", "Design\nverification")]),
+    (
+        "q_impl", "Implementation",
+        [
+            ("q_M", "Manufacturing"),
+            ("q_I", "Assembly &\nintegration"),
+            ("q_Vi", "Implementation\nverification"),
+        ],
+    ),
+    ("q_op", "Operations", [("q_S", "Operation\nsetup"), ("q_E", "Operation\nexecution")]),
+]
+
+tree_figure, tree_axes = plt.subplots(figsize=(15, 5.3))
+tree_figure.subplots_adjust(left=0.025, right=0.975, top=0.84, bottom=0.11)
+tree_figure.suptitle("Failure tree", fontsize=20, fontweight="bold", color=ink, y=0.97)
+tree_figure.text(
+    0.5, 0.895, "Mean (SD) of failure probability · Prior throughout, posterior at the top event",
+    ha="center", va="center", fontsize=11, color=ink,
+)
+tree_axes.set(xlim=(0, 7), ylim=(0, 4.4))
+tree_axes.set_axis_off()
+statistics_by_node = node_summary.set_index("Node")
+
+
+def draw_tree_node(node, label, x, y, width, fill, show_posterior=False):
+    """Draw the prior summary and optionally the posterior summary."""
+    stats = statistics_by_node.loc[node]
+    tree_axes.add_patch(FancyBboxPatch(
+        (x - width / 2, y - 0.48), width, 0.96,
+        boxstyle="round,pad=0.025,rounding_size=0.08",
+        facecolor=fill, edgecolor="#A7B6C3", linewidth=1, zorder=2,
+    ))
+    tree_axes.text(x, y + 0.22, label, ha="center", va="center",
+                   fontsize=9.5, fontweight="bold", color=ink, zorder=3)
+    prior_y = y - 0.07 if show_posterior else y - 0.20
+    tree_axes.text(x, prior_y, f"Prior  {stats.PriorMean:.2f} ({stats.PriorStd:.2f})",
+                   ha="center", va="center", fontsize=8.3, color="#245D8A", zorder=3)
+    if show_posterior:
+        tree_axes.text(x, y - 0.29, f"Post.  {stats.PostMean:.2f} ({stats.PostStd:.2f})",
+                       ha="center", va="center", fontsize=8.3, color="#93510C", zorder=3)
+
+
+def connect_tree_nodes(parent_x, parent_y, child_xs, child_y):
+    """Connect a parent to the inputs of its OR gate."""
+    level = (parent_y + child_y) / 2
+    line_options = dict(color="#748796", linewidth=1.1, zorder=1)
+    tree_axes.plot([parent_x, parent_x], [parent_y - 0.48, level], **line_options)
+    tree_axes.plot([min(child_xs), max(child_xs)], [level, level], **line_options)
+    for child_x in child_xs:
+        tree_axes.plot([child_x, child_x], [level, child_y + 0.48], **line_options)
+    tree_axes.text(
+        parent_x, level, "OR", ha="center", va="center", fontsize=8, color=ink,
+        bbox=dict(facecolor="white", edgecolor="#A7B6C3", boxstyle="round,pad=0.22"),
+        zorder=3,
+    )
+
+
+root_y, branch_y, component_y = 3.82, 2.19, 0.56
+branch_positions = [1.0, 3.5, 6.0]
+connect_tree_nodes(3.5, root_y, branch_positions, branch_y)
+draw_tree_node("q_top", "Top event", 3.5, root_y, 1.48, "#E4EDF5", show_posterior=True)
+next_component_x = 0.5
+for (node, label, components), branch_x in zip(tree_groups, branch_positions):
+    child_positions = [next_component_x + index for index in range(len(components))]
+    connect_tree_nodes(branch_x, branch_y, child_positions, component_y)
+    draw_tree_node(node, label, branch_x, branch_y, 1.28, "#EDF3F8")
+    for (component_node, component_label), component_x in zip(components, child_positions):
+        draw_tree_node(component_node, component_label, component_x, component_y, 0.90, "#F8FAFC")
+    next_component_x += len(components)
+tree_figure.savefig(figures_dir / "02_failure_tree.png", dpi=180)
+tree_figure.savefig(figures_dir / "02_failure_tree.svg")
+plt.close(tree_figure)
 
 
 # %% 23. Save the result tables and run settings
-# MATLAB lines 297-316: describe the inputs, settings, and assessment counts.
 # This dictionary holds the values for one row of the RunInfo worksheet.
+citation_file = script_dir.parent / "CITATION.cff"
+software_version = None
+if citation_file.is_file():
+    for line in citation_file.read_text(encoding="utf-8").splitlines():
+        if line.startswith("version:"):
+            software_version = line.partition(":")[2].strip().strip("\"'")
+            break
+
 run_information = {
     "RunStamp": run_stamp,
+    "RunName": run_name,
     "InputFile": str(input_file),
     "OutputFolder": str(run_dir),
     "N": n_prior,
@@ -856,7 +779,7 @@ run_information = {
     "InputSheet": input_sheet,
     "PoolingMethod": "exact_equal_weight_linear_pool",
     "EffectiveSampleSize": float(effective_sample_size),
-    "ModelVersion": "13",
+    "SoftwareVersion": software_version,
     "Seed": random_seed,
     "ScoreLevels": json.dumps(score_levels.tolist()),
     "MuTLevels": json.dumps(mu_t_levels.tolist()),
@@ -877,19 +800,72 @@ run_information = {
 }
 run_info = pd.DataFrame([run_information])
 
-# MATLAB lines 318-322: save each table to its own worksheet in results.xlsx.
-# The with block closes the workbook after the last worksheet is written.
-with pd.ExcelWriter(tables_file, engine="openpyxl") as workbook:
-    run_info.to_excel(workbook, sheet_name="RunInfo", index=False)
-    rater_table.to_excel(workbook, sheet_name="RaterParameters", index=False)
-    pool_summary.to_excel(workbook, sheet_name="PoolSummary", index=False)
-    node_summary.to_excel(workbook, sheet_name="NodeSummary", index=False)
-    pooling_comparison.to_excel(workbook, sheet_name="PoolingComparison", index=False)
+def format_results_sheet(sheet, header_row=1):
+    """Style the worksheet while preserving the underlying numeric values."""
+    sheet.sheet_view.showGridLines = False
+    sheet.freeze_panes = f"B{header_row + 1}"
+    sheet.row_dimensions[header_row].height = 31
+    header_fill = PatternFill("solid", fgColor="233E53")
+    stripe_fill = PatternFill("solid", fgColor="F0F5F8")
+    bottom_rule = Border(bottom=Side(style="thin", color="CAD8E2"))
+    for column in sheet.iter_cols(min_row=header_row):
+        heading, *cells = column
+        heading.fill = header_fill
+        heading.font = Font(name="Calibri", color="FFFFFF", bold=True, size=11)
+        heading.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        text_width = max((len(cell.value) for cell in cells if isinstance(cell.value, str)), default=0)
+        width = max(13, min(max(len(str(heading.value)) + 4, text_width + 3), 46))
+        sheet.column_dimensions[heading.column_letter].width = width
+        for cell in cells:
+            cell.font = Font(name="Calibri", color="233241", size=11)
+            cell.border = bottom_rule
+            if (cell.row - header_row) % 2 == 0:
+                cell.fill = stripe_fill
+            if cell.data_type == "n":
+                cell.alignment = Alignment(horizontal="right", vertical="center", indent=1)
+                if header_row > 1:
+                    cell.number_format = "0.00"
+                elif isinstance(cell.value, float) and cell.value != 0:
+                    magnitude = abs(cell.value)
+                    places = max(0, 2 - math.floor(math.log10(magnitude)))
+                    cell.number_format = "0.00E+00" if places > 6 else "0" + ("." + "0" * places if places else "")
+            else:
+                cell.alignment = Alignment(vertical="center", wrap_text=True, indent=1)
+            lines = math.ceil(len(cell.value) / max(1, width - 6)) if isinstance(cell.value, str) else 1
+            row_dimension = sheet.row_dimensions[cell.row]
+            row_dimension.height = max(row_dimension.height or 0, 21, 16 * lines + 5)
 
-# MATLAB line 325: save the same run information as a JSON text file.
+
+with pd.ExcelWriter(tables_file, engine="openpyxl") as workbook:
+    top_event_summary.to_excel(workbook, sheet_name="TopEventSummary", index=False, startrow=2)
+    for name, table in (
+        ("RunInfo", run_info),
+        ("RaterParameters", rater_table),
+        ("PoolSummary", pool_summary),
+        ("NodeSummary", node_summary),
+    ):
+        table.to_excel(workbook, sheet_name=name, index=False)
+        format_results_sheet(workbook.sheets[name])
+
+    summary_sheet = workbook.sheets["TopEventSummary"]
+    format_results_sheet(summary_sheet, header_row=3)
+    summary_sheet.merge_cells("A1:F1")
+    summary_sheet["A1"] = "Top-event failure probability"
+    summary_sheet["A1"].font = Font(name="Calibri", color="233241", size=16, bold=True)
+    summary_sheet.row_dimensions[1].height = 27
+    summary_sheet.merge_cells("A2:F2")
+    summary_sheet["A2"] = f"{k_fail} failures in {n_test} tests · Failure-probability threshold {q_req:.2f}"
+    summary_sheet["A2"].font = Font(name="Calibri", color="52697B", size=11)
+    summary_sheet.row_dimensions[2].height = 22
+
 metadata_file = run_dir / "run_metadata.json"
 metadata_text = json.dumps(run_information, indent=2, allow_nan=False)
 metadata_file.write_text(metadata_text + "\n", encoding="utf-8")
 
-# MATLAB line 336: report the folder containing this run's results.
-print(f"\nSaved figures, tables, and run settings to:\n{run_dir}")
+print(f"\nTop-event failure probability (threshold {q_req:.2f})")
+print(top_event_summary.to_string(index=False, float_format=lambda value: f"{value:.2f}"))
+print(f"Posterior effective sample size: {effective_sample_size:.2f} of {n_prior}")
+print(f"\nSaved results to {run_dir}")
+print("  Distributions: figures/01_top_event_update.png")
+print("  Summary table: results.xlsx → TopEventSummary")
+print("  Failure tree: figures/02_failure_tree.png")

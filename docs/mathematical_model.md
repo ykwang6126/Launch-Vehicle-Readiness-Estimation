@@ -188,4 +188,4 @@ $$
 
 The [standalone script](../Singular%20Python%20Script/lvreadiness.py) calculates in failure space using the equivalent fault-tree logic. It evaluates the likelihood directly and omits the binomial coefficient because it cancels during normalization. If the total likelihood is zero or invalid, the script stops.
 
-The script resamples whole Monte Carlo rows using the normalized weights, keeping each component and branch paired with its top event. The posterior means and standard deviations in the results workbook summarize those resampled rows. Equations (23) and (24) describe the paper's direct weighted estimates.
+The script resamples whole Monte Carlo rows using the normalized weights, keeping each component and branch paired with its top event. The posterior means and standard deviations in the results workbook summarize those resampled rows. Equations (23) and (24) describe the paper's direct weighted estimates. The workbook's `TopEventSummary` takes its values from the `q_top` row of `NodeSummary`. The failure tree displays prior mean (SD) at every node and posterior mean (SD) at the top event.

@@ -1,4 +1,4 @@
-# LVReadiness standalone script: end-to-end user tutorial
+# LVReadiness User Tutorial
 
 This tutorial takes you from the supplied Excel workbook to a completed readiness analysis using **`lvreadiness.py`**. It covers the workbook-driven version in the script folder. All assessments are entered in Excel; no built-in survey is involved.
 
@@ -17,16 +17,16 @@ The two stages are:
 
 The main result is a distribution of the top-event **failure probability**, `q_top`. It is not a single pass/fail certification. The script also estimates how much of that distribution satisfies a failure-probability requirement, `q_req`.
 
-Keep these files together:
+Files used in this guide
 
 | File | Your use |
 | --- | --- |
 | `lvreadiness.py` | Run this script. |
-| `Inputs_sheet.xlsx` | Enter assessments and run settings on `MATLAB_Input`. |
+| `Inputs_sheet.xlsx` | Enter assessments and run settings on `Assessments`. |
 | [`Indicators_Definition_v2.xlsx`](Indicators_Definition_v2.xlsx) | Consult the indicator definitions when assigning scores; the script does not read this file. |
 | `requirements.txt` | Install the required Python libraries. |
 
-The script does not need MATLAB, the modular Python package elsewhere in the project, or `lvreadiness_survey.py`. Excel or another compatible spreadsheet editor is useful for editing and viewing workbooks; Python reads and writes the files itself.
+Use Excel or another compatible spreadsheet editor to prepare input workbooks and review the results.
 
 ## 2. Extract the download and set up Python once
 
@@ -94,33 +94,32 @@ On macOS or Linux:
 ./.venv/bin/python lvreadiness.py
 ```
 
-There are no interactive questions and no command-line options for selecting inputs. The program reads the saved workbook, prints tables, and saves figures automatically. Plot windows do not need to open for the run to succeed.
+The program reads the saved workbook, prints a compact top-event summary, and saves figures. Plot windows do not need to open for the run to succeed. You can use **Run Python File in Terminal** in VS Code with the selected interpreter.
 
-The supplied workbook inspected for this tutorial contains:
+The bundled workbook describes the illustrative Company B baseline.
 
 | Setting or count | Supplied example |
 | --- | --- |
-| Lifecycle phase | `CDR` |
-| Total tests, `n_test` | `3` |
-| Failed tests, `k_fail` | `1` |
+| Lifecycle phase | `PDR` |
+| Total tests, `n_test` | `10` |
+| Failed tests, `k_fail` | `3` |
 | Requirement, `q_req` | `0.5` |
-| Assessment rows | `47` |
-| Rows used / excluded | `46` / `1` |
-| Distinct raters | `7` |
-| Component/rater profiles | `12` |
+| Assessment rows | `150` |
+| Rows used / excluded | `148` / `2` |
+| Distinct raters | `35` |
+| Component/rater profiles | `35` |
 | Prior draws / posterior resamples | `200000` / `50000` |
 | Random seed | `1` |
 
-An expected warning identifies **Excel row 46** as an excluded, unassessed indicator. This is intentional in the example and does not stop execution. The affected profile still has both a usable technical score and usable organizational scores.
+The example intentionally leaves two indicators unscored. The expected warning reports **Excel rows 79 and 121**. Both affected profiles retain usable technical and organizational scores.
 
 Wait until the terminal prints:
 
 ```text
-Saved figures, tables, and run settings to:
-.../Singular Python Script/outputs/run_<timestamp>
+Saved results to .../Singular Python Script/outputs/run_<timestamp>
 ```
 
-That final message is the completion checkpoint. The timestamp is generated using the computer's local clock. A folder containing only some figures may be an interrupted or failed run; folder existence alone does not prove completion.
+That final message is the completion checkpoint. By default, the folder uses a timestamp from the computer's local clock. A folder containing only some figures may be an interrupted or failed run; folder existence alone does not prove completion.
 
 ## 4. Find and check the output
 
@@ -132,35 +131,33 @@ outputs/
     results.xlsx
     run_metadata.json
     figures/
-      pool_*.png and pool_*.svg       (7 component plots, 2 formats each)
-      01_prior_q_top.png and .svg
-      02_posterior_q_top.png and .svg
-      03_prior_vs_posterior.png and .svg
-      04_prior_posterior_likelihood.png and .svg
-      05_legacy_vs_exact_pool.png and .svg
+      01_top_event_update.png and .svg
+      02_failure_tree.png and .svg
+      components/
+        pool_*.png and pool_*.svg
 ```
 
-A complete run has five worksheets in `results.xlsx`, one JSON run record, and **24 image files** representing 12 plots. PNG is convenient for viewing; SVG is useful for scalable figures in reports. Raw Monte Carlo samples are not exported.
+Open `TopEventSummary` in `results.xlsx`, then the two numbered figures. The workbook also has four detail sheets, and the seven component plots are under `figures/components/`. PNG is convenient for viewing. SVG is useful for scalable figures in reports. The workbook stores the full numeric values behind its display formatting. Raw Monte Carlo draws are not exported.
 
 Start with `RunInfo` in `results.xlsx`. Confirm `InputFile`, `InputSheet`, `phase_name`, `n_test`, `k_fail`, and `q_req`. Check the row counts against the example above. This catches running the wrong script, editing the wrong workbook, or forgetting to save Excel changes.
 
-The supplied example was run successfully while preparing this tutorial on December 2, 2026. The `q_top` row gave these rounded values:
+The Company B baseline gives these rounded values in the `q_top` row of `NodeSummary`:
 
 | Result | Verified example value |
 | --- | --- |
-| `PriorMean` | `0.376694` |
-| `PostMean` | `0.370522` |
-| `PostP025` to `PostP975` | `0.180643` to `0.584246` |
-| `PostPmeet` at `q_req = 0.5` | `0.8861` |
-| Effective sample size | About `197302` out of `200000` |
+| `PriorMean` | `0.613616` |
+| `PostMean` | `0.464182` |
+| `PostP025` to `PostP975` | `0.246185` to `0.679341` |
+| `PostPmeet` at `q_req = 0.5` | `0.6192` |
+| Effective sample size | About `84159` out of `200000` |
 
-These are reference values for the supplied data, not acceptance thresholds for your own vehicle. Small numerical differences can occur across environments. In this example, the posterior mean failure probability is about 37.1%, and about 88.6% of posterior draws satisfy the example's 50% failure-probability limit. Section 7 explains why those percentages answer different questions. The completed run also contained all five worksheets and all 24 figure files.
+These are reference values for the supplied data, not acceptance thresholds for your own vehicle. Small numerical differences can occur across environments. The posterior mean failure probability is about 46.4%. About 61.9% of posterior draws satisfy the 50% failure-probability limit. Section 7 explains why those percentages answer different questions.
 
 ## 5. Prepare your own input workbook
 
-Back up the supplied workbook before editing it. Keep the working file named `Inputs_sheet.xlsx` beside `lvreadiness.py`. Open the **`MATLAB_Input`** worksheet and preserve its header row. Other worksheets are not read.
+Back up the supplied workbook before editing it. Preserve the header row on the tab that contains the assessments. The script reads only the selected tab.
 
-The default input location is relative to the script, not the terminal's current directory. Saving a workbook under a new name does not make the script use it automatically.
+For the VS Code Run or Debug button, set `workbook_name` and `worksheet_name` near the top of `lvreadiness.py` in **Section 2**. The defaults are `Inputs_sheet.xlsx` and `Assessments`. Relative paths start beside the script. The terminal prints the workbook and tab in use.
 
 ### 5.1 Enter the run-wide settings
 
@@ -231,13 +228,13 @@ Save the workbook before running. Closing it after saving is a useful way to avo
 
 ## 6. Run your analysis and confirm the inputs were used
 
-Run the same command as in Section 3. Each successful run writes a new timestamped output folder.
+Run the same command as in Section 3. Each successful run writes a new output folder. Set `run_name` in Section 2 or pass `--run-name "Company B baseline"` to name it. A blank name uses a timestamp. Reusing a name adds a suffix.
 
 Review the terminal for exceptions and warnings, then check these worksheets:
 
 1. **`RunInfo`:** confirm the evidence, phase, requirement, sample counts, input path, and exclusion counts.
 2. **`RaterParameters`:** verify each expected component/rater profile appears, with sensible `Z_T`, `Z_O`, `NUsedRows`, and `NExcludedRows`.
-3. **`NodeSummary`:** find `q_top` and read the prior and posterior results as described below.
+3. **`TopEventSummary`:** compare the prior and posterior top-event statistics. Use `NodeSummary` for the detailed values and other nodes.
 
 The script does not save a copy of the input workbook in the run folder. Preserve that input separately before changing it for another scenario.
 
@@ -245,7 +242,7 @@ The script does not save a copy of the input workbook in the run folder. Preserv
 
 ### 7.1 Start with the top event
 
-In `NodeSummary`, find the row where `Node` is `q_top`.
+Open `TopEventSummary` for the two-row comparison. Its mean, SD, median, 95th percentile, and probability above the threshold come from the `q_top` row in `NodeSummary`. Use that detail sheet for the central interval and probability of meeting the requirement.
 
 | Column | Meaning |
 | --- | --- |
@@ -273,7 +270,6 @@ The interval describes uncertainty about a probability. Monte Carlo rows are pos
 - `WithinRaterVariance` describes the average uncertainty within the individual distributions.
 - `BetweenRaterVariance` describes differences between their means.
 - `PoolVariance` is their sum.
-- `MomentMatchedAlpha` and `MomentMatchedBeta` describe a reporting approximation. The actual Monte Carlo draws use the original mixture of profile distributions.
 
 The component rows in `NodeSummary` use **failure** probabilities, so their means have the opposite direction from `PoolMeanP`: lower failure is better. Small differences from exactly `1 - PoolMeanP` are expected because `NodeSummary` uses sampled values.
 
@@ -289,16 +285,12 @@ The script warns when it falls below 1% of `n_prior` (2,000 at the default 200,0
 
 | Figure | What to look for |
 | --- | --- |
-| `pool_<component>` | Individual raters and the pooled prior on the success-probability axis. Separation among rater curves shows disagreement. |
-| `01_prior_q_top` | Assessment-based uncertainty in failure probability. |
-| `02_posterior_q_top` | Uncertainty after applying test evidence. |
-| `03_prior_vs_posterior` | Direction and size of the change following evidence. |
-| `04_prior_posterior_likelihood` | Prior, posterior, and the normalized likelihood from test evidence. The likelihood curve alone is not a posterior. |
-| `05_legacy_vs_exact_pool` | Comparison of the two methods' prior top-event distributions. |
+| `01_top_event_update` | Overlaid prior and posterior histograms and the normalized test likelihood. |
+| `02_failure_tree` | Prior mean failure probability (SD) at all nodes, with posterior values at the top event. |
+| `components/pool_<component>` | Individual rater distributions and the exact pool on the success-probability axis. |
 
-Histogram height is a probability density, not a probability at that exact horizontal value. Density can exceed one. The label `pdf` means probability density function, not an exported PDF document.
+Histogram height is a density, which can exceed one. The area over an interval gives the probability for that interval. The normalized likelihood shows how the test evidence weights different failure probabilities.
 
-`PoolingComparison` compares averaging profile scores first against the primary **Exact equal-weight linear pool** method. It includes prior and posterior summary values, while figure 05 shows the priors. The methods use separate random draws, so small differences can include simulation noise. This comparison does not replace the primary analysis in `NodeSummary`.
 
 ## 8. Know which settings to change
 
@@ -308,20 +300,21 @@ Advanced settings live in the numbered sections of `lvreadiness.py`:
 
 | Section | Setting | Default / use |
 | --- | --- | --- |
-| 2 | `input_file`, `input_sheet` | Select a differently named input workbook or worksheet if needed. |
+| 2 | `workbook_name`, `worksheet_name` | Default workbook and tab for VS Code Run or Debug. |
+| 2 | `run_name` | Optional output-folder name. Leave blank for a timestamp. |
 | 3 | `random_seed` | `1`; repeatable random draws in the same environment with identical inputs and ordering. |
 | 3 | `n_prior` | `200_000`; increase for greater Monte Carlo coverage, with more time and memory. |
 | 3 | `n_posterior` | `50_000`; number of weighted resamples. |
 | 4–5 | Score mappings and phase multipliers | Model assumptions; changes alter the meaning of the analysis. |
-| 22 | `histogram_bins` | `200`; affects histogram display, not computed summaries. |
+| 22 | `histogram_edges` | 200 shared bins from 0 to 1 for the displayed distributions. |
 
-For example, to use a separate scenario workbook beside the script, change the existing assignment in Section 2 to:
+For a one-time override, add arguments to the same terminal command used to run the example:
 
-```python
-input_file = script_dir / "Inputs_scenario_A.xlsx"
+```text
+--input "Inputs_scenario_A.xlsx" --sheet "Assessments" --run-name "Scenario A"
 ```
 
-Record that code change with your results. There is no `--input` option. Keep sample counts as positive integers. Changing only `q_req` changes the requirement summaries, not the likelihood or sampled distributions.
+Keep sample counts as positive integers. Changing only `q_req` changes the requirement summaries, not the likelihood or sampled distributions.
 
 At a fixed profile mean, the lifecycle multiplier changes Beta strength and hence uncertainty. The factors are SFR `0.7`, PDR `1.0`, CDR `1.3`, TRR `1.6`, and SVR `2.0`. A later phase does not directly increase the mapped mean. Technical and organizational mappings, the mean clipping range of `0.01–0.99`, independent component priors, and equal profile weights are assumptions of this implementation.
 
@@ -334,8 +327,8 @@ Read the final exception message in the terminal first. When an error reports Ex
 | `python` is not recognized or opens the Store | Use an installed Python interpreter or `py -3`, then create the local environment. |
 | `ModuleNotFoundError` | Run the dependency-install command using the same `.venv` executable you use to launch the script. |
 | `numpy` has no attribute `trapezoid` | This script needs NumPy 2.0 or newer; reinstall from `requirements.txt` in the selected environment. |
-| `Input workbook not found` | Check Section 2 and the workbook's actual filename and location beside the script. |
-| Worksheet not found / missing column | Restore `MATLAB_Input` and the exact required headers. |
+| `Input workbook not found` | Check `workbook_name` in Section 2 or the path passed with `--input`. |
+| Worksheet not found / missing column | Select the intended tab in Section 2 or with `--sheet`. Check the required headers. |
 | Phase or setting must contain one unique value | Remove conflicting repeated settings. A run uses one phase and one evidence set. |
 | `Invalid Z at Excel rows ...` | Use numeric scores in `[0, 4]`, or explicitly mark unassessed rows and leave their scores blank. |
 | `Rows marked Unable to assess must have blank Z` | Clear the score or correct the status. |
@@ -348,7 +341,7 @@ Read the final exception message in the terminal first. When an error reports Ex
 | Permission or file-access error | Save and close workbooks, check write access to the script folder, and rerun. |
 | Results seem unchanged after editing Excel | Save the workbook, confirm `InputFile` in the new run, and open the newly printed output folder. |
 
-The direct likelihood is `q**k_fail * (1 - q)**(n_test - k_fail)`. The main update, the comparison update, and the plotting curve each check for invalid or zero normalization. Increasing sample counts is not a guaranteed remedy for floating-point underflow.
+The direct likelihood is `q**k_fail * (1 - q)**(n_test - k_fail)`. The update and the plotting curve each check for invalid or zero normalization. Increasing sample counts is not a guaranteed remedy for floating-point underflow.
 
 ## 10. Preserve and report a completed analysis
 
@@ -360,7 +353,7 @@ To record the installed packages from PowerShell, run this from the standalone f
 & ".\.venv\Scripts\python.exe" -m pip freeze > "outputs\run_<timestamp>\environment.txt"
 ```
 
-Also record the Python version. Keep the seed and environment consistent when comparing runs, and preserve worksheet row order for the closest repeatability. Identical seeds do not reproduce MATLAB's exact random draws, and cross-version numerical identity is not guaranteed.
+Also record the Python version. Keep the seed and environment consistent when comparing runs, and preserve worksheet row order for the closest repeatability. Different software environments can produce small numerical differences.
 
 A useful report records:
 

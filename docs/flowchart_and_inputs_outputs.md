@@ -12,7 +12,7 @@ The script reads assessment scores, builds probability distributions, runs a Mon
 flowchart TD
     Start(["Start lvreadiness.py"])
     Setup["Sections 1–6: import libraries and define paths, sample counts, and mappings"]
-    Read["Section 8: read only the MATLAB_Input worksheet"]
+    Read["Section 8: read only the selected worksheet"]
     Settings["Sections 9–10: read lifecycle phase, n_test, k_fail, and q_req"]
     Clean["Section 11: clean text, standardize component names, and mark unassessed rows"]
     Valid{"Are inputs valid?"}
@@ -20,7 +20,7 @@ flowchart TD
     Profiles["Section 12: for each component and rater, exclude unassessed rows and average T and O scores separately"]
     Beta["Sections 13–15: map scores to mu_T, m_O, and s_O; calculate mu, strength, alpha_p, and beta_p"]
     Component["Section 16: select the next component and give its profiles equal weights"]
-    Moments["Calculate mixture mean, within-rater variance, between-rater variance, and reporting approximation"]
+    Moments["Calculate mixture mean, within-rater variance, and between-rater variance"]
     Sample["For each prior draw, select a profile and sample its success Beta distribution; convert p to q = 1 - p"]
     More{"More components?"}
     Tree["Section 17: combine component failures through the design, implementation, operation, and top-event OR gates"]
@@ -30,8 +30,8 @@ flowchart TD
     Weights["Divide likelihoods by their sum to obtain posterior weights"]
     Resample["Calculate effective sample size and resample whole rows using the posterior weights"]
     Summary["Section 19: build one summary dictionary per node and combine them into a table"]
-    Comparison["Section 20: separately run the average-score method with a direct likelihood update and compare results"]
-    Plots["Sections 21–22: create a new run folder and save component and top-event plots"]
+    TopEvent["Section 20: select the top-event statistics for the two-row summary"]
+    Plots["Sections 21–22: save component pools, the top-event update, and the annotated failure tree"]
     Save["Section 23: save results.xlsx and run_metadata.json"]
     Finish(["Print the output folder and finish"])
 
@@ -41,28 +41,28 @@ flowchart TD
     More -- "Yes" --> Component
     More -- "No" --> Tree --> Likelihood --> Supported
     Supported -- "No" --> NoSupport
-    Supported -- "Yes" --> Weights --> Resample --> Summary --> Comparison --> Plots --> Save --> Finish
+    Supported -- "Yes" --> Weights --> Resample --> Summary --> TopEvent --> Plots --> Save --> Finish
 ```
 
 The input checks are grouped into one decision to keep the chart readable. In the code, checks occur throughout sections 8–12, including while each rater profile is prepared. Invalid files, missing columns, invalid scores, duplicate indicators, and profiles without both T and O scores stop the run. Rows explicitly marked **Unable to assess** are excluded with a warning; their score cells must be blank. All other assessment rows require a numeric `Z` score from 0 to 4.
 
-The effective sample size check warns if too few prior samples contribute meaningfully to the posterior. The average-score comparison runs separately; it does not change the primary exact-pool results.
+The effective sample size check warns if too few prior samples contribute meaningfully to the posterior.
 
-Sections 18 and 20 calculate likelihoods directly as `q**k_fail * (1 - q)**(n_test - k_fail)`. A zero total can mean no sample supports the evidence or that the values rounded down to zero with many tests. Both sections stop on a zero or nonfinite total. Section 22 uses the same direct formula for its plotting curve, normalizing by its numerical area rather than a sum over prior draws. It stops if the area is zero or nonfinite. No logarithms or `np.errstate` are used in these likelihood calculations.
+Section 18 calculates the update likelihood directly as `q**k_fail * (1 - q)**(n_test - k_fail)`. A zero total can mean no sample supports the evidence or that the values rounded down to zero with many tests. The update stops on a zero or nonfinite total. Section 22 uses the same direct formula for its plotting curve, normalizing by its numerical area rather than a sum over prior draws. It stops if the area is zero or nonfinite. No logarithms or `np.errstate` are used in these likelihood calculations.
 
 ## 2. Input/output chart
 
 ```mermaid
 flowchart LR
-    Excel["Input workbook: Inputs_sheet.xlsx beside lvreadiness.py; sheet: MATLAB_Input"]
+    Excel["Selected Excel workbook and worksheet"]
     Scores["Assessment inputs: Branch, Component, Indicator, Cat, Z, RaterID; optional Status"]
     Evidence["Run inputs from the worksheet: Lifecycle Phase, n_test, k_fail, q_req"]
     Settings["Settings in the script: seed, sample counts, score mappings, phase factors, and component order"]
     Program["lvreadiness.py"]
-    Tables["results.xlsx: RunInfo, RaterParameters, PoolSummary, NodeSummary, PoolingComparison"]
-    Figures["figures/: 7 component plots + 5 analysis plots; each saved as PNG and SVG"]
+    Tables["results.xlsx: TopEventSummary and four detail worksheets"]
+    Figures["figures/: top-event update, failure tree, and 7 component plots; each saved as PNG and SVG"]
     Records["run_metadata.json: run settings and metadata"]
-    Console["Terminal: parameters, summaries, warnings, effective sample size, and output location"]
+    Console["Terminal: selected input, top-event summary, warnings, effective sample size, and output location"]
 
     Excel --> Scores
     Excel --> Evidence
@@ -77,7 +77,7 @@ flowchart LR
 
 ### Workbook inputs
 
-The current `input_file` setting points to [Inputs_sheet.xlsx](../Singular%20Python%20Script/Inputs_sheet.xlsx) beside the script. [`Indicators_Definition_v2.xlsx`](Indicators_Definition_v2.xlsx) is provided as a reference and is not read by the script.
+Section 2 sets `workbook_name` and `worksheet_name`. The defaults are [Inputs_sheet.xlsx](../Singular%20Python%20Script/Inputs_sheet.xlsx) and `Assessments`. Terminal options `--input` and `--sheet` override those defaults. [`Indicators_Definition_v2.xlsx`](Indicators_Definition_v2.xlsx) is provided as a reference and is not read by the script.
 
 | Column | Meaning | Used for |
 |---|---|---|
@@ -119,47 +119,39 @@ The lifecycle column heading must be exactly `Lifecycle Phase`. The phase and ea
 | 17: fault tree | The 7 component failure-probability columns | `q_design`, `q_implementation`, `q_operation`, and `q_top`. |
 | 18: Bayesian update | `q_top` and test evidence | Direct likelihoods, normalized `posterior_weights`, `effective_sample_size`, and jointly resampled component/branch/top-event arrays. |
 | 19: summarize nodes | Prior and posterior arrays; `q_req` | One dictionary per node, combined into `node_summary`: 11 rows for the 7 components, 3 branches, and top event. |
-| 20: comparison | Equal-profile average scores and the same test evidence | Separate average-score samples, a direct likelihood update, and two dictionary rows combined into `pooling_comparison`. |
+| 20: summarize the top event | The `q_top` row from `node_summary` | A prior and posterior row for the workbook and terminal. |
 | 21–23: plot and save | Parameters, samples, summaries, and settings | Figures, Excel workbook, JSON settings/metadata, and terminal output. |
 
 ## 3. Saved output files
 
-Each successful run creates a new timestamped folder:
+Each successful run creates a new folder. Set `run_name` in Section 2 or use `--run-name` to name it. The default uses a timestamp. Reusing a name adds a suffix.
 
 ```text
 Singular Python Script/
 └── outputs/
-    └── run_YYYYMMDD_HHMMSS_mmm/
+    └── run_<name-or-timestamp>/
         ├── results.xlsx
         ├── run_metadata.json
         └── figures/
-            ├── pool_concept.png / .svg
-            ├── pool_design_verification.png / .svg
-            ├── pool_manufacturing.png / .svg
-            ├── pool_assembly_and_integration.png / .svg
-            ├── pool_impl_verification.png / .svg
-            ├── pool_operation_setup.png / .svg
-            ├── pool_operation_execution.png / .svg
-            ├── 01_prior_q_top.png / .svg
-            ├── 02_posterior_q_top.png / .svg
-            ├── 03_prior_vs_posterior.png / .svg
-            ├── 04_prior_posterior_likelihood.png / .svg
-            └── 05_legacy_vs_exact_pool.png / .svg
+            ├── 01_top_event_update.png / .svg
+            ├── 02_failure_tree.png / .svg
+            └── components/
+                └── seven pool_<component>.png / .svg pairs
 ```
 
-Each `.png / .svg` entry represents two separate files. PNG files use Matplotlib's default resolution. SVG files are vector copies; they replace MATLAB's native FIG output in this Python version.
+Each figure has a PNG for viewing and a scalable SVG for reports.
 
 No PDF documents or YAML files are written. `pdf` means probability density in plot labels and `beta_distribution.pdf(...)`. The seven standard component names are converted into filenames with lowercase text, removed periods, and spaces replaced by underscores; the `re` library is not used.
 
 | Worksheet in `results.xlsx` | Contents |
 |---|---|
-| `RunInfo` | Input location, output folder, sample counts, seed, mappings, lifecycle phase, evidence, effective sample size, and assessment counts. |
+| `TopEventSummary` | Prior and posterior mean, SD, median, 95th percentile, and probability above the failure threshold. |
+| `RunInfo` | Input location, tab, run name, timestamp, software version from `CITATION.cff`, settings, evidence, and diagnostics. |
 | `RaterParameters` | One row per component/rater profile, including average scores, Beta parameters, row counts, and assigned pooling weight. |
-| `PoolSummary` | One row per component: exact mixture moments, within/between variance, and moment-matched Beta approximation. |
+| `PoolSummary` | One row per component: exact-pool mean, variance, and its within- and between-rater contributions. |
 | `NodeSummary` | Prior/posterior sample counts, means, standard deviations, medians, percentiles, and top-event requirement probabilities. |
-| `PoolingComparison` | Top-event statistics comparing averaged scores with the exact equal-weight distribution pool. |
 
-`run_metadata.json` stores the same run settings and metadata as `RunInfo` in one machine-readable text file. Raw Monte Carlo sample arrays remain in memory during execution; this script does not export them.
+`run_metadata.json` stores the same run settings and metadata as `RunInfo` in one machine-readable text file. Summary and detail worksheet values retain full stored precision. Excel number formats control the displayed precision. The script does not export individual Monte Carlo draws.
 
 ## 4. How to read the results
 
@@ -169,7 +161,7 @@ No PDF documents or YAML files are written. `pdf` means probability density in p
 - Each Monte Carlo row is a possible set of probabilities, not one simulated physical launch.
 - The likelihood curve displays the test evidence alone, normalized over the plotting grid. It is not the posterior density.
 - `q_req` is a top-event requirement. Requirement probabilities for other nodes are intentionally left blank in Excel.
-- Moment-matched Beta parameters summarize a mixture for reporting. Sampling uses the original rater distributions with equal weights.
+- The failure tree displays prior mean (SD) at every node and posterior mean (SD) at the top event.
 
 ## 5. Detailed flowcharts
 
@@ -209,7 +201,7 @@ The validation boxes stop with an error if a check fails. The optional `Status` 
 flowchart TD
     A["Choose a component and collect its rater Beta parameters"]
     B["Give each of its profiles weight 1 / number of profiles"]
-    C["Calculate pool moments and the reporting Beta approximation"]
+    C["Calculate the exact-pool mean and variance"]
     D["Select a profile for each of the n_prior sample positions"]
     E["For each profile, fill its selected positions with Beta success draws"]
     F["Store q = 1 - p in this component's column"]
@@ -229,29 +221,7 @@ flowchart TD
     J -- "Yes" --> L --> M --> N --> O
 ```
 
-Equal weights let section 16 use ordinary means for its mixture statistics. Between-rater variance is still included. The selected-profile loop samples the original distributions, rather than the moment-matched approximation. Whole-row resampling in section 18 preserves the associations created by the fault-tree calculation.
-
-### Section 20: compare with averaging scores first
-
-```mermaid
-flowchart TD
-    A["For each component, average retained profile Z_T and Z_O scores"]
-    B["Interpolate the mappings, limit mu to 0.01–0.99, and calculate Beta parameters"]
-    C["Draw success samples from one Beta per component; convert to q_legacy"]
-    D["Apply the same branch and top-event fault-tree equations"]
-    E["Calculate direct likelihoods from q_top_legacy and the same test counts"]
-    F{"Likelihood sum finite and positive?"}
-    G["Stop: comparison posterior weights cannot be calculated"]
-    H["Normalize weights and resample the comparison top event"]
-    I["Build a dictionary row for the average-score method"]
-    J["Build a dictionary row for the already-computed exact-pool method"]
-    K["Combine the two rows into pooling_comparison"]
-    A --> B --> C --> D --> E --> F
-    F -- "No" --> G
-    F -- "Yes" --> H --> I --> J --> K
-```
-
-Both methods use the same mappings, lifecycle multiplier, component order, sample counts, and test evidence. They use separate random draws. Averaging scores first can reduce or hide disagreement that the distribution mixture retains.
+Equal weights let section 16 use ordinary means for its mixture statistics. Between-rater variance is still included. The selected-profile loop samples directly from the equal-weight mixture. Whole-row resampling in section 18 preserves the associations created by the fault-tree calculation.
 
 ## 6. Summary columns and implementation details
 
@@ -263,10 +233,10 @@ Section 19 reads the samples for each node and creates a `summary_row` dictionar
 | `Mean` | Average failure probability. |
 | `Std` | Population standard deviation (`ddof=0`). |
 | `Median` | Middle probability estimate. |
-| `P025`, `P95`, `P975` | 2.5th, 95th, and 97.5th percentiles, using `method="hazen"` to follow the MATLAB convention. |
+| `P025`, `P95`, `P975` | 2.5th, 95th, and 97.5th percentiles, using the Hazen method. |
 | `Pexc` | Fraction of draws with failure probability greater than `q_req`; top event only. |
 | `Pmeet` | One minus `Pexc`, meaning failure probability at or below `q_req`; top event only. |
 
 `Prior` prefixes refer to samples before the evidence update; `Post` prefixes refer to the resampled posterior. The 2.5th and 97.5th percentiles delimit the central 95 percent interval of the sampled failure probabilities.
 
-The script uses NumPy, pandas, SciPy, Matplotlib, and openpyxl. SciPy's Beta density is needed for the component plots. Standard-library `json` converts arrays to text for Excel cells and saves the run record; it does not calculate probabilities. The script's plotting uses Matplotlib defaults and closes each figure after saving it.
+The script uses NumPy, pandas, SciPy, Matplotlib, and openpyxl. SciPy's Beta density is needed for the component plots. Standard-library `json` converts arrays to text for Excel cells and saves the run record; it does not calculate probabilities. The script uses common histogram bin edges for the two overlaid distributions. The failure tree reads all eleven nodes from `NodeSummary`.

@@ -28,7 +28,7 @@ docs/
   figures/
 ```
 
-Keep `Inputs_sheet.xlsx` next to `lvreadiness.py`. Use the [indicator definitions](docs/Indicators_Definition_v2.xlsx) when preparing assessments.
+The bundled example is the illustrative Company B baseline, with three failures in ten tests. Keep `Inputs_sheet.xlsx` next to `lvreadiness.py`. Use the [indicator definitions](docs/Indicators_Definition_v2.xlsx) when preparing assessments.
 
 - [User tutorial](docs/USER_TUTORIAL.md) for setup, workbook preparation, and interpreting results.
 - [Technical reference](docs/flowchart_and_inputs_outputs.md) for the execution flow and input and output definitions.
@@ -58,11 +58,25 @@ python3 -m venv .venv
 ./.venv/bin/python lvreadiness.py
 ```
 
-For later runs, use the last command for your operating system. The script saves its results in `Singular Python Script/outputs/`.
+For later runs, use the last command for your operating system. To select a different file or Excel tab in VS Code, edit `workbook_name` and `worksheet_name` in **Section 2** of `lvreadiness.py`. The defaults are `Inputs_sheet.xlsx` and `Assessments`. From a terminal you can also add `--input "My case.xlsx" --sheet "Assessments"` to the run command.
+
+## Results
+
+Each run creates a folder under `Singular Python Script/outputs/`. Leave `run_name` blank in Section 2 for a timestamp, or enter a name such as `Company B baseline`. The terminal equivalent is `--run-name "Company B baseline"`. Reusing a name creates a separate folder with a suffix.
+
+Start with these three outputs:
+
+| Output | What it shows |
+| --- | --- |
+| `figures/01_top_event_update.png` | Prior and posterior failure-probability distributions with the normalized test likelihood. |
+| `results.xlsx` → `TopEventSummary` | Mean, standard deviation, median, 95th percentile, and probability of exceeding the threshold before and after testing. |
+| `figures/02_failure_tree.png` | Prior mean (SD) at all nodes, with posterior mean (SD) also shown at the top event. |
+
+Both figures are also available as SVG. Individual rater and exact-pool curves are under `figures/components/`.
 
 ## Citation
 
-Wang, Yu-Kai. (2026). *LVReadiness: Probabilistic Launch Vehicle Readiness and Mission-Success Assessment* (Version 0.1.0). GitHub.
+Wang, Yu-Kai. (2026). *LVReadiness: Probabilistic Launch Vehicle Readiness and Mission-Success Assessment* (Version 0.2.0). GitHub.
 
 GitHub’s **Cite this repository** feature uses [CITATION.cff](CITATION.cff). A preferred citation to the associated SciTech paper will be added when the paper is publicly available.
 
