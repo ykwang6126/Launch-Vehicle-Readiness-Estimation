@@ -62,7 +62,7 @@ For later runs, use the last command for your operating system. To select a diff
 
 ## Results
 
-Each run creates a folder under `Singular Python Script/outputs/`. Leave `run_name` blank in Section 2 for a timestamp, or enter a name such as `Company B baseline`. The terminal equivalent is `--run-name "Company B baseline"`. Reusing a name creates a separate folder with a suffix.
+Each run creates a folder under `Singular Python Script/outputs/`. To name the folder, set `run_name` in Section 2 or pass `--run-name "Scenario A"` in the terminal. Leave the name blank to use a timestamp. Reusing a name creates a separate folder with a suffix.
 
 Start with these three outputs:
 
