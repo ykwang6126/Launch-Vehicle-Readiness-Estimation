@@ -618,9 +618,12 @@ for component_index in range(number_of_components):
     pool_mean = pool_results["PoolMeanP"]
     pool_variance = pool_results["PoolVariance"]
     axes.axvline(pool_mean, label="Pool mean")
-    axes.set_xlabel("Readiness probability p")
+    axes.set_xlabel(r"Component success probability ($p_j$)")
     axes.set_ylabel("Probability density")
-    axes.set_title(f"{component}: mean = {pool_mean:.3f}, variance = {pool_variance:.4f}")
+    axes.set_title(
+        f"{component} — prior success probability\n"
+        f"Pooled mean = {pool_mean:.3f}, pooled variance = {pool_variance:.4f}"
+    )
     axes.legend()
     figure.tight_layout()
 

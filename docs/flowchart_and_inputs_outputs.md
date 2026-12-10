@@ -55,7 +55,7 @@ Section 18 calculates the update likelihood directly as `q**k_fail * (1 - q)**(n
 ```mermaid
 flowchart LR
     Excel["Selected Excel workbook and worksheet"]
-    Scores["Assessment inputs: Branch, Component, Indicator, Cat, Z, RaterID; optional Status"]
+    Scores["Assessment inputs: Branch, Component, Indicator, Cat, Z, RaterID; optional Status and Assessment"]
     Evidence["Run inputs from the worksheet: Lifecycle Phase, n_test, k_fail, q_req"]
     Settings["Settings in the script: seed, sample counts, score mappings, phase factors, and component order"]
     Program["lvreadiness.py"]
@@ -87,7 +87,8 @@ Section 2 sets `workbook_name` and `worksheet_name`. The defaults are [Inputs_sh
 | `Cat` | `T` for technical or `O` for organizational | Separate the two kinds of scores before averaging. |
 | `Z` | Score from 0 to 4 | Calculate each profile's average technical and organizational scores. |
 | `RaterID` | Person who supplied the assessment | Keep different people's profiles separate. |
-| `Status` (optional) | `Unable to assess` marks an unscored row | Exclude that row; its `Z` must be blank. Other status text does not exclude it. |
+| `Status` (optional) | `Scored` or `Unable to assess` in the template dropdown | Exclude an unscored row only when its status is `Unable to assess` and `Z` is blank. |
+| `Assessment` (optional) | Supporting evidence or a note from the rater | Reference text. The model uses `Z` and `Status` for scoring and exclusions. |
 | `Lifecycle Phase` | SFR, PDR, CDR, TRR, or SVR | Select the strength multiplier `lambda_phase`. |
 | `n_test` | Total number of tests | Calculate the evidence likelihood. Must be a nonnegative integer. |
 | `k_fail` | Number of failed tests | Calculate the evidence likelihood. Must be an integer from 0 to `n_test`. |
