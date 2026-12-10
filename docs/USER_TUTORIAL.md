@@ -40,6 +40,17 @@ Use Excel or another compatible spreadsheet editor to prepare input workbooks an
 
 Throughout this guide, **the script folder** means the extracted folder that directly contains `lvreadiness.py`, regardless of what the downloaded folder is named. Do not run from inside the ZIP or from the parent directory of the script folder. You do not need to download an existing `.venv` or `outputs` folder; these are created on your computer.
 
+### VS Code
+
+Install the Microsoft **Python** extension and a supported Python interpreter. LVReadiness requires Python 3.11 or newer. This setup was tested with Python 3.12.
+
+1. Use **File → Open Folder** and open the extracted script folder. Its file list should show `lvreadiness.py`, `Inputs_sheet.xlsx`, and `requirements.txt`.
+2. Open the Command Palette. Choose **Python: Create Environment → Venv**, select Python 3.11 or newer, and choose `requirements.txt` to install the dependencies.
+3. Open `lvreadiness.py` and confirm `.venv` is selected in the status bar. If you see another interpreter, use **Python: Select Interpreter** and choose the new `.venv`.
+4. Choose **▶ Run Python File in Terminal** to run the whole script. On later runs, start here if the `.venv` is already selected.
+
+A virtual environment uses the Python version you select when creating it. If a supported interpreter is missing, install one, reopen VS Code, and then create the environment.
+
 ### Windows PowerShell
 
 Use Python 3.11 or newer. If Python is not installed, install it before continuing, then open a new terminal.
@@ -52,10 +63,9 @@ Get-Item .\lvreadiness.py, .\Inputs_sheet.xlsx, .\requirements.txt
 
 If you already have PowerShell open elsewhere, enter `cd "PASTE THE FULL PATH TO YOUR SCRIPT FOLDER HERE"`, replacing the quoted placeholder with your own extracted folder's path. Keep the quotation marks if the path contains spaces.
 
-Then run:
+Run `python --version` first. Confirm that it reports Python 3.11 or newer before running:
 
 ```powershell
-python --version
 python -m venv .venv
 & ".\.venv\Scripts\python.exe" -m pip install -r requirements.txt
 ```
@@ -66,19 +76,14 @@ The `.venv` folder is a local Python environment. The explicit executable path b
 
 ### macOS or Linux
 
-Open Terminal and move into the extracted script folder. Replace the example path below with the actual path to the folder containing `lvreadiness.py`; the download may have extra parent folders. Use Python 3.11 or newer.
+Open Terminal and move into the extracted script folder. Replace the example path below with the actual path to the folder containing `lvreadiness.py`; the download may have extra parent folders. Run `python3 --version` first. If it reports an older Python, use your supported executable, such as `python3.12`, to create the environment.
 
 ```bash
 cd "/path/to/extracted/Singular Python Script"
 ls lvreadiness.py Inputs_sheet.xlsx requirements.txt
-python3 --version
 python3 -m venv .venv
 ./.venv/bin/python -m pip install -r requirements.txt
 ```
-
-### Optional: VS Code
-
-After creating the environment, open the extracted script folder in VS Code. Run **Python: Select Interpreter** from the Command Palette and select this folder's `.venv` interpreter. Use the terminal command in the next section to run the whole file. Running individual `# %%` sections out of order can leave variables missing or retain stale results.
 
 ## 3. Run the supplied example before editing anything
 
@@ -186,7 +191,8 @@ Use evidence corresponding to the modeled top event. The input format has no com
 | `Cat` | `T` for technical or `O` for organizational. |
 | `Z` | Numeric assessment score from 0 to 4, inclusive. Decimal scores are accepted. |
 | `RaterID` | A consistent, nonblank identifier for the assessor, such as `R01`. |
-| `Status` | Optional; use `Unable to assess` only when the score cannot be provided. |
+| `Status` | Choose `Scored` for a numeric score or `Unable to assess` for an unscored row. Optional for older workbooks with numeric scores. |
+| `Assessment` | Optional free text for supporting evidence. You can enter `Not enough information`. |
 
 Use these standard component names and branch assignments:
 
@@ -216,7 +222,9 @@ This profile has `Z_T = (3 + 4) / 2 = 3.5` and `Z_O = 3`. Technical and organiza
 
 ### 5.3 Handle an indicator that cannot be assessed
 
-Enter `Unable to assess` in `Status` and clear `Z` completely. Keep the component, branch, indicator, category, and rater ID filled. The script excludes that row from the averages and reports it in a warning.
+Choose `Unable to assess` from the `Status` dropdown and clear `Z` completely. Keep the component, branch, indicator, category, and rater ID filled. The script excludes that row from the averages and reports it in a warning.
+
+When converting a Qualtrics response, derive `Z` and `Status` from the score response. Copy supporting evidence into `Assessment`. Evidence text such as `Not enough information` does not by itself exclude a row.
 
 - A blank score without this status is an error.
 - A score of `0` is a real assessment and is included in the average.
@@ -287,7 +295,7 @@ The script warns when it falls below 1% of `n_prior` (2,000 at the default 200,0
 | --- | --- |
 | `01_top_event_update` | Overlaid prior and posterior histograms and the normalized test likelihood. |
 | `02_failure_tree` | Prior mean failure probability (SD) at all nodes, with posterior values at the top event. |
-| `components/pool_<component>` | Individual rater distributions and the exact pool on the success-probability axis. |
+| `components/pool_<component>` | Individual rater distributions and the exact pooled prior for component success probability. The plot gives the pooled mean and variance. |
 
 Histogram height is a density, which can exceed one. The area over an interval gives the probability for that interval. The normalized likelihood shows how the test evidence weights different failure probabilities.
 
