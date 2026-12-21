@@ -31,7 +31,7 @@ flowchart TD
     Resample["Calculate effective sample size and resample whole rows using the posterior weights"]
     Summary["Section 19: build one summary dictionary per node and combine them into a table"]
     TopEvent["Section 20: select the top-event statistics for the two-row summary"]
-    Plots["Sections 21–22: save component pools, the top-event update, and the annotated failure tree"]
+    Plots["Sections 21–22: save component pools, the top-event update, and the annotated fault tree"]
     Save["Section 23: save results.xlsx and run_metadata.json"]
     Finish(["Print the output folder and finish"])
 
@@ -60,7 +60,7 @@ flowchart LR
     Settings["Settings in the script: seed, sample counts, score mappings, phase factors, and component order"]
     Program["lvreadiness.py"]
     Tables["results.xlsx: TopEventSummary and four detail worksheets"]
-    Figures["figures/: top-event update, failure tree, and 7 component plots; each saved as PNG and SVG"]
+    Figures["figures/: top-event update, fault tree, and 7 component plots; each saved as PNG and SVG"]
     Records["run_metadata.json: run settings and metadata"]
     Console["Terminal: selected input, top-event summary, warnings, effective sample size, and output location"]
 
@@ -135,7 +135,7 @@ Singular Python Script/
         ├── run_metadata.json
         └── figures/
             ├── 01_top_event_update.png / .svg
-            ├── 02_failure_tree.png / .svg
+            ├── 02_fault_tree.png / .svg
             └── components/
                 └── seven pool_<component>.png / .svg pairs
 ```
@@ -162,7 +162,7 @@ No PDF documents or YAML files are written. `pdf` means probability density in p
 - Each Monte Carlo row is a possible set of probabilities, not one simulated physical launch.
 - The likelihood curve displays the test evidence alone, normalized over the plotting grid. It is not the posterior density.
 - `q_req` is a top-event requirement. Requirement probabilities for other nodes are intentionally left blank in Excel.
-- The failure tree displays prior mean (SD) at every node and posterior mean (SD) at the top event.
+- The fault tree displays prior mean (SD) at every node and posterior mean (SD) at the top event.
 
 ## 5. Detailed flowcharts
 
@@ -240,4 +240,4 @@ Section 19 reads the samples for each node and creates a `summary_row` dictionar
 
 `Prior` prefixes refer to samples before the evidence update; `Post` prefixes refer to the resampled posterior. The 2.5th and 97.5th percentiles delimit the central 95 percent interval of the sampled failure probabilities.
 
-The script uses NumPy, pandas, SciPy, Matplotlib, and openpyxl. SciPy's Beta density is needed for the component plots. Standard-library `json` converts arrays to text for Excel cells and saves the run record; it does not calculate probabilities. The script uses common histogram bin edges for the two overlaid distributions. The failure tree reads all eleven nodes from `NodeSummary`.
+The script uses NumPy, pandas, SciPy, Matplotlib, and openpyxl. SciPy's Beta density is needed for the component plots. Standard-library `json` converts arrays to text for Excel cells and saves the run record; it does not calculate probabilities. The script uses common histogram bin edges for the two overlaid distributions. The fault tree reads all eleven nodes from `NodeSummary`.

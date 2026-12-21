@@ -184,8 +184,18 @@ $$
 \mathrm{ESS} = \frac{1}{\sum_{i=1}^N w_i^2} \qquad (25)
 $$
 
+## Indicator disagreement
+
+For each indicator $k$, use the $R$ scored responses within its component and category. Skip indicators with fewer than two scores. Each unordered pair contributes once.
+
+$$
+D_k = \frac{1}{\binom{R}{2}} \sum_{i<j} |Z_{k,i}-Z_{k,j}| \qquad (26)
+$$
+
+The terminal reports the component, indicator and group gap only when $D_k$ strictly exceeds `rater_warning_gap`. This adjustable cutoff is a software setting separate from Eq. (26). It does not affect model weights.
+
 ## How the Python script reports results
 
 The [standalone script](../Singular%20Python%20Script/lvreadiness.py) calculates in failure space using the equivalent fault-tree logic. It evaluates the likelihood directly and omits the binomial coefficient because it cancels during normalization. If the total likelihood is zero or invalid, the script stops.
 
-The script resamples whole Monte Carlo rows using the normalized weights, keeping each component and branch paired with its top event. The posterior means and standard deviations in the results workbook summarize those resampled rows. Equations (23) and (24) describe the paper's direct weighted estimates. The workbook's `TopEventSummary` takes its values from the `q_top` row of `NodeSummary`. The failure tree displays prior mean (SD) at every node and posterior mean (SD) at the top event.
+The script resamples whole Monte Carlo rows using the normalized weights, keeping each component and branch paired with its top event. The posterior means and standard deviations in the results workbook summarize those resampled rows. Equations (23) and (24) describe the paper's direct weighted estimates. The workbook's `TopEventSummary` takes its values from the `q_top` row of `NodeSummary`. The fault tree displays prior mean (SD) at every node and posterior mean (SD) at the top event.

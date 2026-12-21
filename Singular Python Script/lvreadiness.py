@@ -6,6 +6,7 @@ Saves plots, result tables, and the settings used for each run.
 # %% 1. Imports
 from argparse import ArgumentParser
 from datetime import datetime
+from itertools import combinations
 from pathlib import Path
 from tempfile import mkdtemp
 import json
@@ -15,16 +16,52 @@ import warnings  #gives warnings without ending the code
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import FancyBboxPatch
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from scipy.stats import beta as beta_distribution
 
 
-# %% 2. Workbook, worksheet, and run name
-workbook_name = "Inputs_sheet.xlsx"  # Check the workbook name.
-worksheet_name = "Assessments"      # Check the worksheet tab name.
-run_name = ""                       # Optional. Leave blank for a timestamp.
+# %% 2. USER SETTINGS — edit values in this block
+# ============================================================================
+# For a routine assessment, edit the Excel workbook and leave these defaults.
+# Enter the phase, test counts and failure limit (q_req) in that workbook.
 
+# Input and output
+workbook_name = "Inputs_sheet.xlsx"  # File beside this script or a full path.
+worksheet_name = "Assessments"      # Exact name of the worksheet tab.
+run_name = ""                       # Leave blank for a timestamp.
+
+# Group disagreement (Eq. 26)
+rater_warning_gap = 1.0  # Flag group gaps above this many score points (0 to 4).
+
+# Simulation and plots
+random_seed = 1        # Keep fixed to repeat a run with the same inputs.
+n_prior = 200_000      # Number of prior draws. Use a positive integer.
+n_posterior = 50_000   # Number of posterior resamples. Use a positive integer.
+histogram_bins = 200   # Positive integer. Changes the plot only.
+
+# Advanced calibration — change only when revising the model assumptions.
+# Corresponding positions in these arrays describe the same score level.
+score_levels = np.array([0, 1, 2, 3, 4], dtype=float)
+
+# Technical score -> base mean of the component success probability.
+mu_t_levels = np.array([0.40, 0.60, 0.75, 0.88, 0.96])
+
+# Organizational score -> multiplier on that mean and base Beta strength.
+m_o_levels = np.array([0.90, 0.99, 1.03, 1.07, 1.10])
+s_o_levels = np.array([4, 8, 12, 16, 20], dtype=float)
+
+
+# Each phase uses the strength multiplier at the same position below.
+phase_levels = ["SFR", "PDR", "CDR", "TRR", "SVR"]
+lambda_levels = np.array([0.7, 1.0, 1.3, 1.6, 2.0])
+
+# ============================ END USER SETTINGS =============================
+# The remaining sections read the inputs, run the model and save the results.
+
+
+# %% 3. Read command-line overrides
 # Relative workbook paths start beside this script.
 script_dir = Path(__file__).resolve().parent
 parser = ArgumentParser(description="Estimate launch vehicle readiness from an Excel worksheet.")
@@ -38,35 +75,12 @@ run_name = arguments.run_name.strip()
 if len(run_name) > 70 or any(not (char.isalnum() or char in " -_") for char in run_name):
     parser.error("Run names can use up to 70 letters, digits, spaces, hyphens, or underscores.")
 
-# Define output locations; section 21 creates the folders after the analysis.
+# %% 4. Set output paths and timestamp
 output_root = script_dir / "outputs"
 run_stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
 
-# %% 3. Monte Carlo settings
-random_seed = 1
+# %% 5. Initialize the random number generator
 rng = np.random.default_rng(random_seed)
-# A fixed seed makes repeated runs comparable in the same Python environment.
-
-n_prior = 200_000       # Number of prior samples.
-n_posterior = 50_000   # Number of posterior resamples.
-
-
-# %% 4. Score-to-parameter mappings
-# Corresponding positions in these arrays describe the same score level.
-score_levels = np.array([0, 1, 2, 3, 4], dtype=float)
-
-# Technical score -> base mean of the component success probability.
-mu_t_levels = np.array([0.40, 0.60, 0.75, 0.88, 0.96])
-
-# Organizational score -> multiplier on that mean and base Beta strength.
-m_o_levels = np.array([0.90, 0.99, 1.03, 1.07, 1.10])
-s_o_levels = np.array([4, 8, 12, 16, 20], dtype=float)
-
-
-# %% 5. Lifecycle phase settings
-# Each phase uses the strength multiplier at the same position below.
-phase_levels = ["SFR", "PDR", "CDR", "TRR", "SVR"]
-lambda_levels = np.array([0.7, 1.0, 1.3, 1.6, 2.0])
 
 
 # %% 6. Component and basic-event order
@@ -143,7 +157,9 @@ for setting_name in ["n_test", "k_fail", "q_req"]:
     settings.append(float(values.iloc[0]))
 
 # Assign the three values in the same order as the loop above.
-n_test, k_fail, q_req = settings
+# q_threshold is the largest acceptable top-event failure probability.
+# The workbook calls it q_req. For a 5% limit enter 0.05. Equality meets the limit.
+n_test, k_fail, q_threshold = settings
 
 if n_test < 0 or not n_test.is_integer():
     raise ValueError("n_test must be a nonnegative integer.")
@@ -151,7 +167,7 @@ if k_fail < 0 or not k_fail.is_integer():
     raise ValueError("k_fail must be a nonnegative integer.")
 if k_fail > n_test:
     raise ValueError("k_fail must be <= n_test.")
-if not 0 <= q_req <= 1:
+if not 0 <= q_threshold <= 1:
     raise ValueError("q_req must be between 0 and 1.")
 # Python-specific: store the validated whole-number counts as integers.
 n_test = int(n_test)
@@ -291,6 +307,40 @@ for row_index in scored_input.index:
 if len(bad_rows) > 0:
     raise ValueError(f"Invalid Z at Excel rows {bad_rows}. Scores must be between 0 and 4.")
 
+# Equation 26 measures disagreement on one indicator, not across a component.
+def indicator_disagreement(scores):
+    """Average the absolute score gap over distinct pairs of raters (Eq. 26)."""
+    gaps = [abs(a - b) for a, b in combinations(scores, 2)]
+    return np.mean(gaps) if gaps else None
+
+
+def report_group_gaps(scores, warning_gap):
+    """Report indicators whose mean pairwise gap exceeds the cutoff."""
+    if not 0 <= warning_gap <= 4:
+        raise ValueError("rater_warning_gap must be between 0 and 4.")
+
+    warnings_by_component = {}
+    responses = scores.assign(question=scores["Indicator"].str.lower())
+    for (component, _, _), answers in responses.groupby(["Component", "Cat", "question"], sort=False):
+        group_gap = indicator_disagreement(answers["Z"])
+        if group_gap is None or group_gap <= warning_gap:
+            continue
+
+        indicator = answers["Indicator"].iloc[0]
+        line = f"{indicator} | Group gap {group_gap:.2f}"
+        warnings_by_component.setdefault(component, []).append(line)
+
+    if warnings_by_component:
+        print(f"\nGroup warnings | Threshold (points) = {warning_gap:g}")
+        for component, lines in warnings_by_component.items():
+            print(f"\n{component}")
+            for line in lines:
+                print(f"  {line}")
+        print()
+
+
+report_group_gaps(scored_input, rater_warning_gap)
+
 # Build one summary row (technical score and organizational score) for each component and rater.
 profile_rows = []
 # Read the component and its branch from the same position in their lists.
@@ -330,7 +380,7 @@ for component_index in range(len(component_order)):
 rater_table = pd.DataFrame(profile_rows)
 
 
-# %% 13. converts each rater profile’s average scores into three model parameters (base mean success probability, multiplier, beta-distribution strength) using the mappings defined in section 4
+# %% 13. converts each rater profile’s average scores into three model parameters (base mean success probability, multiplier, beta-distribution strength) using the mappings defined in section 2
 # Work through one component/rater profile at a time.
 # .loc[row_index, "column"] reads or writes one cell in the table.
 for row_index in rater_table.index:
@@ -382,7 +432,7 @@ for row_index in rater_table.index:
 
 # %% 15. Report the run settings
 print(f"Lifecycle phase: {phase_name} (strength multiplier {lambda_phase:.2f})")
-print(f"Test evidence: {k_fail} failures in {n_test} tests, threshold {q_req:.2f}")
+print(f"Test evidence: {k_fail} failures in {n_test} tests, threshold {q_threshold:g}")
 print(f"Assessment rows: {len(input_table)}; component/rater profiles: {len(rater_table)}")
 
 
@@ -520,8 +570,10 @@ for node_index in range(len(node_names)):
     prior_exceeds = np.nan
     posterior_exceeds = np.nan
     if node_name == "q_top":
-        prior_exceeds = np.mean(prior_samples > q_req)
-        posterior_exceeds = np.mean(posterior_samples > q_req)
+        # Probability above threshold = fraction of draws strictly over the limit.
+        # This measures uncertainty about meeting the requirement, not the failure rate.
+        prior_exceeds = np.mean(prior_samples > q_threshold)
+        posterior_exceeds = np.mean(posterior_samples > q_threshold)
 
     # 3. Build one summary row. Keys are column names; values are results.
     # Use the Hazen method for sample percentiles.
@@ -642,12 +694,12 @@ for component_index in range(number_of_components):
     plt.close(figure)
 
 
-# %% 22. Plot the top-event update and the failure tree
+# %% 22. Plot the top-event update and the fault tree
 # Use common bin edges and draw the two histograms as separate overlays.
 prior_color = "#377EB8"
 posterior_color = "#DC832A"
 ink = "#233241"
-histogram_edges = np.linspace(0, 1, 201)
+histogram_edges = np.linspace(0, 1, histogram_bins + 1)
 
 # Normalize the likelihood over the plotting grid for comparison with the densities.
 failure_grid = np.linspace(0, 1, 2000)
@@ -664,6 +716,7 @@ axes.hist(
     q_top_posterior, bins=histogram_edges, density=True,
     color=posterior_color, alpha=0.40, label="Posterior",
 )
+axes.axvline(q_threshold, color="#823955", linestyle="--", label=f"Limit {q_threshold:g}")
 axes.plot(
     failure_grid, grid_likelihood / likelihood_area,
     color="#252525", linewidth=1.8, label="Normalized likelihood",
@@ -674,7 +727,7 @@ axes.set(
     ylabel="Density / normalized likelihood",
     title=f"Top-event probability update · {k_fail} failures in {n_test} tests",
 )
-axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncols=3, frameon=False)
+axes.legend(loc="upper center", bbox_to_anchor=(0.5, -0.14), ncols=4, frameon=False)
 figure.savefig(figures_dir / "01_top_event_update.png", dpi=180)
 figure.savefig(figures_dir / "01_top_event_update.svg")
 plt.close(figure)
@@ -696,9 +749,9 @@ tree_groups = [
 
 tree_figure, tree_axes = plt.subplots(figsize=(15, 5.3))
 tree_figure.subplots_adjust(left=0.025, right=0.975, top=0.84, bottom=0.11)
-tree_figure.suptitle("Failure tree", fontsize=20, fontweight="bold", color=ink, y=0.97)
+tree_figure.suptitle("Fault Tree", fontsize=20, fontweight="bold", color=ink, y=0.97)
 tree_figure.text(
-    0.5, 0.895, "Mean (SD) of failure probability · Prior throughout, posterior at the top event",
+    0.5, 0.895, "Failure probability: mean (SD) · Compare reds within each row only · ★ Highest prior mean in row",
     ha="center", va="center", fontsize=11, color=ink,
 )
 tree_axes.set(xlim=(0, 7), ylim=(0, 4.4))
@@ -706,22 +759,52 @@ tree_axes.set_axis_off()
 statistics_by_node = node_summary.set_index("Node")
 
 
-def draw_tree_node(node, label, x, y, width, fill, show_posterior=False):
+# Stretch each row's range separately so small component differences remain visible.
+branch_nodes = [node for node, _, _ in tree_groups]
+relative_risk = {}
+highest_nodes = set()
+for row_nodes in (branch_nodes, basic_event_order):
+    means = statistics_by_node.loc[row_nodes, "PriorMean"]
+    low, high = means.min(), means.max()
+    if high == low:
+        # No variation: give everyone the same pale fill and omit the star.
+        relative_risk.update(dict.fromkeys(row_nodes, 0.0))
+    else:
+        relative_risk.update(((means - low) / (high - low)).to_dict())
+        highest_nodes.update(means.index[means == high])
+
+
+failure_colors = LinearSegmentedColormap.from_list(
+    "failure_probability", ["#fffafa", "#ffdbdd", "#ff8188", "#c01532", "#74001b"]
+)
+
+
+def draw_tree_node(node, label, x, y, width, show_posterior=False):
     """Draw the prior summary and optionally the posterior summary."""
     stats = statistics_by_node.loc[node]
+    # Keep the overall result neutral so the two diagnostic rows stand out.
+    if node == "q_top":
+        fill = "#F2F4F7"
+        text_color = ink
+    else:
+        fill = failure_colors(relative_risk[node])
+        text_color = "white" if relative_risk[node] >= 0.65 else "#100608"
+        if node in highest_nodes:
+            label = "★ " + label
+
     tree_axes.add_patch(FancyBboxPatch(
         (x - width / 2, y - 0.48), width, 0.96,
         boxstyle="round,pad=0.025,rounding_size=0.08",
         facecolor=fill, edgecolor="#A7B6C3", linewidth=1, zorder=2,
     ))
     tree_axes.text(x, y + 0.22, label, ha="center", va="center",
-                   fontsize=9.5, fontweight="bold", color=ink, zorder=3)
+                   fontsize=9.5, fontweight="bold", color=text_color, zorder=3)
     prior_y = y - 0.07 if show_posterior else y - 0.20
     tree_axes.text(x, prior_y, f"Prior  {stats.PriorMean:.2f} ({stats.PriorStd:.2f})",
-                   ha="center", va="center", fontsize=8.3, color="#245D8A", zorder=3)
+                   ha="center", va="center", fontsize=8.3, color=text_color, zorder=3)
     if show_posterior:
         tree_axes.text(x, y - 0.29, f"Post.  {stats.PostMean:.2f} ({stats.PostStd:.2f})",
-                       ha="center", va="center", fontsize=8.3, color="#93510C", zorder=3)
+                       ha="center", va="center", fontsize=8.3, color=text_color, zorder=3)
 
 
 def connect_tree_nodes(parent_x, parent_y, child_xs, child_y):
@@ -742,17 +825,17 @@ def connect_tree_nodes(parent_x, parent_y, child_xs, child_y):
 root_y, branch_y, component_y = 3.82, 2.19, 0.56
 branch_positions = [1.0, 3.5, 6.0]
 connect_tree_nodes(3.5, root_y, branch_positions, branch_y)
-draw_tree_node("q_top", "Top event", 3.5, root_y, 1.48, "#E4EDF5", show_posterior=True)
+draw_tree_node("q_top", "Top event", 3.5, root_y, 1.48, show_posterior=True)
 next_component_x = 0.5
 for (node, label, components), branch_x in zip(tree_groups, branch_positions):
     child_positions = [next_component_x + index for index in range(len(components))]
     connect_tree_nodes(branch_x, branch_y, child_positions, component_y)
-    draw_tree_node(node, label, branch_x, branch_y, 1.28, "#EDF3F8")
+    draw_tree_node(node, label, branch_x, branch_y, 1.28)
     for (component_node, component_label), component_x in zip(components, child_positions):
-        draw_tree_node(component_node, component_label, component_x, component_y, 0.90, "#F8FAFC")
+        draw_tree_node(component_node, component_label, component_x, component_y, 0.90)
     next_component_x += len(components)
-tree_figure.savefig(figures_dir / "02_failure_tree.png", dpi=180)
-tree_figure.savefig(figures_dir / "02_failure_tree.svg")
+tree_figure.savefig(figures_dir / "02_fault_tree.png", dpi=180)
+tree_figure.savefig(figures_dir / "02_fault_tree.svg")
 plt.close(tree_figure)
 
 
@@ -775,7 +858,8 @@ run_information = {
     "Mpost": n_posterior,
     "n_test": n_test,
     "k_fail": k_fail,
-    "q_req": q_req,
+    "q_req": q_threshold,
+    "RaterWarningGap": rater_warning_gap,
     "phase_name": phase_name,
     "lambda_phase": float(lambda_phase),
     "InputMode": "linear_pool",
@@ -857,7 +941,7 @@ with pd.ExcelWriter(tables_file, engine="openpyxl") as workbook:
     summary_sheet["A1"].font = Font(name="Calibri", color="233241", size=16, bold=True)
     summary_sheet.row_dimensions[1].height = 27
     summary_sheet.merge_cells("A2:F2")
-    summary_sheet["A2"] = f"{k_fail} failures in {n_test} tests · Failure-probability threshold {q_req:.2f}"
+    summary_sheet["A2"] = f"{k_fail} failures in {n_test} tests · Failure-probability threshold {q_threshold:g}"
     summary_sheet["A2"].font = Font(name="Calibri", color="52697B", size=11)
     summary_sheet.row_dimensions[2].height = 22
 
@@ -865,10 +949,10 @@ metadata_file = run_dir / "run_metadata.json"
 metadata_text = json.dumps(run_information, indent=2, allow_nan=False)
 metadata_file.write_text(metadata_text + "\n", encoding="utf-8")
 
-print(f"\nTop-event failure probability (threshold {q_req:.2f})")
+print(f"\nTop-event failure probability (threshold {q_threshold:g})")
 print(top_event_summary.to_string(index=False, float_format=lambda value: f"{value:.2f}"))
 print(f"Posterior effective sample size: {effective_sample_size:.2f} of {n_prior}")
 print(f"\nSaved results to {run_dir}")
 print("  Distributions: figures/01_top_event_update.png")
-print("  Summary table: results.xlsx → TopEventSummary")
-print("  Failure tree: figures/02_failure_tree.png")
+print("  Summary table: results.xlsx -> TopEventSummary")
+print("  Fault Tree: figures/02_fault_tree.png")

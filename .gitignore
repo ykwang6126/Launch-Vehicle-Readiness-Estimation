@@ -225,3 +225,6 @@ __marimo__/
 /matlab_environment.json
 /matlab_parity_report.json
 /source_manifest.json
+
+# Temporary Microsoft Office lock files
+~$*

@@ -1,6 +1,10 @@
 # LVReadiness standalone Python script
 
-This folder contains the Python script and the example workbook it reads. The defaults are `Inputs_sheet.xlsx` beside `lvreadiness.py` and the `Assessments` worksheet. To use another workbook or tab, edit `workbook_name` and `worksheet_name` in Section 2, or pass `--input` and `--sheet` in the terminal. Set `run_name` in Section 2 or pass `--run-name "Company B baseline"` to name the output folder. A blank name uses a timestamp.
+Run `lvreadiness.py` in VS Code or a terminal. Try the supplied example first. For your own assessment, edit the yellow cells on the **Assessments** tab of `Inputs_sheet.xlsx`, save the workbook and rerun the script.
+
+Section 2 groups the editable defaults between **USER SETTINGS** and **END USER SETTINGS**. Set `workbook_name`, `worksheet_name` and `run_name` there or use `--input`, `--sheet` and `--run-name`. A blank run name uses a timestamp.
+
+The group warning cutoff (`rater_warning_gap`, default 1.0 rubric point) controls which indicators appear in the terminal. The failure probability limit (`q_req` in J2) controls the exceedance probabilities reported in `results.xlsx`. See [group warnings](../README.md#read-the-terminal-warnings) and [the illustrated plot guide](../README.md#how-to-read-the-plots).
 
 - **Set up and run the script** using the VS Code or terminal setup in the [Quick Start](../README.md#quick-start).
 - **Work through the example or prepare your own data** with the [user tutorial](../docs/USER_TUTORIAL.md).
